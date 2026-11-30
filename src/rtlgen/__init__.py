@@ -722,7 +722,7 @@ def _tie_constant(linked, connection, port, bits, resolve, owner, where):
 	whole number from 0 to 2^W - 1 for W bits (SCR 14.1: the port slice's width), and is written
 	in hex ('16'hff'), or in binary for one bit ('1'b0'). A fill literal ('0, '1, 'x, 'z), a real
 	or negative number, a value too big for the port, and one that can't be worked out are
-	refused: SCR 14.1 makes a tie value an unsigned bit vector."""
+	refused (_sized_constant): SCR 14.1 makes a tie value an unsigned bit vector."""
 	bounds = bits if bits is not None else _port_range(port, resolve, owner)
 	width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
 	ties = f"ad hoc connection '{connection.name}' ties {where} ({width} bit{'s' * (width > 1)})"
@@ -738,21 +738,30 @@ def _tie_constant(linked, connection, port, bits, resolve, owner, where):
 	else:
 		ties += f" to {text}"
 		resolve = xactflow.parameter_resolver(linked.design.parameters)
+	return _sized_constant(text, width, resolve, ties)
+
+
+def _sized_constant(text, width, resolve, what):
+	"""A value, worked out with resolve, as a constant of width bits (step 7c decisions 2 and 7,
+	step 7f decision 7): a whole number from 0 to 2^W - 1, written in hex ('16'hff'), or in
+	binary for one bit ('1'b0'). A fill literal ('0, '1, 'x, 'z), a real or negative number, a
+	value too big for the port, and one that can't be worked out are refused, each message led by
+	what, which says where the value is."""
 	if _FILL.search(text):
 		raise ValueError(
-			f"{ties}: fill literals ('0, '1, 'x, 'z) are not supported, write the bits as a sized "
+			f"{what}: fill literals ('0, '1, 'x, 'z) are not supported, write the bits as a sized "
 			"literal, such as 8'hff"
 		)
 	try:
 		value = xactflow.evaluate(text, resolve)
 	except xactflow.ExpressionError as error:
-		raise ValueError(f"{ties}, which cannot be worked out: {error}") from error
+		raise ValueError(f"{what}, which cannot be worked out: {error}") from error
 	if not isinstance(value, int):
-		raise ValueError(f"{ties}, which works out to {value!r}: a tie value is a whole number")
+		raise ValueError(f"{what}, which works out to {value!r}: a tie value is a whole number")
 	if value < 0:
-		raise ValueError(f"{ties}, which works out to {value}: a tie value can't be negative")
+		raise ValueError(f"{what}, which works out to {value}: a tie value can't be negative")
 	if value >= 1 << width:
-		raise ValueError(f"{ties}, which works out to {value}: too big for the port")
+		raise ValueError(f"{what}, which works out to {value}: too big for the port")
 	return f"1'b{value}" if width == 1 else f"{width}'h{value:x}"
 
 
@@ -793,10 +802,12 @@ def _assign_lines(linked):
 
 def _bus_nets(linked):
 	"""The bus nets (step 6): for each interconnection in design order, (its name, [(net name,
-	width), ...]), and instance name -> {port name -> net name}. Each logical port that both
-	ends map is one net, named <interconnection>_<logical port>, in the first end's port-map
-	order (D18). The checks are D19's; what rtlgen can't wire yet is refused here and in
-	_check_interconnection and _check_port_maps (D20)."""
+	width), ...]), and instance name -> {port name -> net name, or the constant of a default}.
+	Each logical port that both ends map is one net, named <interconnection>_<logical port>, in
+	the first end's port-map order (D18). A logical port that only one end maps makes no net: its
+	input may take the abstraction definition's default value (step 7f, _one_end_default). The
+	checks are D19's; what rtlgen can't wire yet is refused here and in _check_interconnection and
+	_check_port_maps (D20)."""
 	groups = []
 	ports = {}
 	ad_hoc, _ = _ad_hoc_nets(linked)
@@ -831,18 +842,19 @@ def _bus_nets(linked):
 			for port_map in first.bus_interface.abstraction_types[0].port_maps}
 		second_maps = {port_map.logical_port: port_map.physical_port
 			for port_map in second.bus_interface.abstraction_types[0].port_maps}
-		ends = ((second, second_maps, first_maps), (first, first_maps, second_maps))
+		ends = ((first, first_maps, second_maps), (second, second_maps, first_maps))
 		for end, maps, other in ends:
-			missing = [logical for logical in other if logical not in maps]
-			if missing:
-				raise ValueError(
-					f"interconnection '{interconnection.name}': bus interface "
-					f"'{end.bus_interface.name}' of instance '{end.instance.instance_name}' "
-					f"does not map logical port(s) {', '.join(missing)}, which the other end "
-					"maps: unconnected bus ports are not supported yet"
-				)
+			for logical, physical in maps.items():
+				if logical not in other:
+					default = _one_end_default(
+						linked, interconnection, end, logical, physical, ad_hoc_ports
+					)
+					if default is not None:
+						ports.setdefault(end.instance.instance_name, {})[physical] = default
 		nets = []
 		for logical, physical in first_maps.items():
+			if logical not in second_maps:
+				continue
 			net = f"{interconnection.name}_{logical}"
 			what = f"bus net '{net}' of interconnection '{interconnection.name}'"
 			_check_name(net, what)
@@ -872,6 +884,62 @@ def _bus_nets(linked):
 				ports.setdefault(instance, {})[name] = net
 		groups.append((interconnection.name, nets))
 	return groups, ports
+
+
+def _one_end_default(linked, interconnection, end, logical, physical, ad_hoc_ports):
+	"""What the physical port of a logical port that only one end of an interconnection maps is
+	connected to (step 7f): for an input, the default value of the logical port in its
+	abstraction definition (IEEE 1685-2022 7.5.5 Rule A), as a sized constant (decisions 2 and
+	7, _sized_constant); None for a port left to the other connections, which is an output or
+	an inout (written open, decision 3) or an input whose logical port has no default (an open
+	input, refused unless an ad hoc connection reaches it, decision 4). Refused: a logical port
+	with match, which both ends must map (SCR 6.33, decision 6), an input with a default that an
+	ad hoc connection also reaches (decision 5), and an abstractionRef that sets parameter
+	values of the abstraction definition (decision 7)."""
+	instance = end.instance.instance_name
+	where = (
+		f"interconnection '{interconnection.name}': logical port '{logical}' is mapped only by bus "
+		f"interface '{end.bus_interface.name}' of instance '{instance}'"
+	)
+	reference = end.bus_interface.abstraction_types[0].abstraction_ref
+	definition = linked.library.get_abstraction_definition(reference.vlnv)
+	if definition is None:
+		raise ValueError(
+			f"{where}, and its abstraction definition {reference.vlnv} is not in the library"
+		)
+	port = next((p for p in definition.ports if p.logical_name == logical), None)
+	if port is None or port.wire is None:
+		raise ValueError(
+			f"{where}, and abstraction definition {definition.vlnv} has no wire port named "
+			f"'{logical}'"
+		)
+	if port.match:
+		raise ValueError(
+			f"{where}, but abstraction definition {definition.vlnv} sets match on it, so both ends "
+			"must map it (SCR 6.33)"
+		)
+	pin = next(p for p in end.instance.component.model.ports if p.name == physical)
+	if pin.wire.direction is not ipxact.Direction.IN or port.wire.default_value is None:
+		return None
+	if (instance, physical) in ad_hoc_ports:
+		raise ValueError(
+			f"{where}, so its input '{physical}' takes the abstraction definition's default value, "
+			f"and it is also in ad hoc connection '{ad_hoc_ports[(instance, physical)]}': a port "
+			"can't take both"
+		)
+	if reference.config_element_values:
+		raise ValueError(
+			f"{where}, whose abstractionRef sets parameter values of abstraction definition "
+			f"{definition.vlnv} (configurableElementValues): not supported yet"
+		)
+	bounds = _port_range(pin, _resolver(end.instance), f"instance '{instance}'")
+	width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
+	text = port.wire.default_value.value.strip()
+	what = (
+		f"{where}, so its input '{physical}' ({width} bit{'s' * (width > 1)}) takes the "
+		f"abstraction definition's default value {text}"
+	)
+	return _sized_constant(text, width, xactflow.parameter_resolver(definition.parameters), what)
 
 
 def _bus_net_width(net, sides):

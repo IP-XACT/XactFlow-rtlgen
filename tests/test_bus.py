@@ -200,15 +200,6 @@ def test_array_physical_port_is_refused(linked):
 		_bus_nets(linked)
 
 
-@pytest.mark.parametrize("end, instance", [(0, "bus"), (1, "uart")])
-def test_logical_port_mapped_by_one_end_only_is_refused(linked, end, instance):  # decision 3
-	port_maps = _port_maps(linked, "bus_to_uart", end)
-	port_maps[:] = [m for m in port_maps if m.logical_port != "PSLVERR"]
-	message = f"of instance '{instance}' does not map logical port\\(s\\) PSLVERR, which the other"
-	with pytest.raises(ValueError, match=message):
-		_bus_nets(linked)
-
-
 def _vector(left, right):
 	return ipxact.Vector(left=ipxact.Expression(value=left), right=ipxact.Expression(value=right))
 
