@@ -38,8 +38,8 @@ def test_net_names_and_widths(linked):  # decisions 2 and 4
 
 def test_both_ends_are_on_one_net(linked):  # decision 1
 	_, ports = _bus_nets(linked)
-	assert ports["cpu"]["paddr_o"] == "cpu_to_bus_PADDR"
-	assert ports["bus"]["s0_paddr_i"] == "cpu_to_bus_PADDR"
+	assert ports["cpu"]["paddr_o"] == {None: "cpu_to_bus_PADDR"}
+	assert ports["bus"]["s0_paddr_i"] == {None: "cpu_to_bus_PADDR"}
 
 
 def test_nets_follow_the_first_ends_port_maps(linked):  # decision 10
@@ -129,17 +129,12 @@ def _uart_port(linked, name):
 	return next(p for p in ports if p.name == name)
 
 
-_RANGE = ipxact.Range(left=ipxact.Expression(value="7"), right=ipxact.Expression(value="0"))
-
-
 @pytest.mark.parametrize(
 	"field, value, message",
 	[
 		("is_informative", True, "for information only \\(isInformative\\)"),
 		("logical_tie_off", ipxact.Expression(value="0"), "to a constant \\(logicalTieOff\\)"),
 		("invert", True, "inverted \\(invert\\)"),
-		("logical_range", _RANGE, "in part \\(logicalRange\\)"),
-		("part_select", ipxact.PartSelect(), "to part of port 'paddr_i' \\(partSelect\\)"),
 		(
 			"sub_port_refs",
 			[ipxact.SubPortReference(sub_port_ref="x")],
@@ -153,16 +148,24 @@ def test_port_map_rtlgen_cannot_wire_is_refused(linked, field, value, message): 
 		_bus_nets(linked)
 
 
-def test_logical_port_mapped_twice_is_refused(linked):
+def test_logical_port_mapped_twice_is_refused(linked):  # at the same logical bits: SCR 6.20
 	port_maps = _uart_port_maps(linked)
 	port_maps.append(dataclasses.replace(port_maps[0], physical_port="pprot_i"))
 	with pytest.raises(ValueError, match="instance 'uart' .* logical port 'PADDR' twice"):
 		_bus_nets(linked)
 
 
-def test_port_mapped_twice_is_refused(linked):
-	_uart_port_maps(linked)[1].physical_port = "paddr_i"
-	message = "maps port 'paddr_i' twice \\(logical ports 'PADDR' and 'PPROT'\\)"
+def test_port_mapped_twice_is_refused(linked):  # at the same physical bits: step 7g
+	pprot = _uart_port_maps(linked)[1]
+	pprot.physical_port = "paddr_i"
+	pprot.part_select = ipxact.PartSelect(range=ipxact.Range(
+		left=ipxact.Expression(value="2"), right=ipxact.Expression(value="0")
+	))
+	message = (
+		"bits \\[2:0\\] of port 'paddr_i' of instance 'uart' are on bus net "
+		"'bus_to_uart_PPROT' .*, "
+		"and port 'paddr_i' of instance 'uart' on bus net 'bus_to_uart_PADDR'"
+	)
 	with pytest.raises(ValueError, match=message):
 		_bus_nets(linked)
 
@@ -205,14 +208,15 @@ def _vector(left, right):
 
 
 @pytest.mark.parametrize(
-	"left, right, message",
-	[("15", "0", "of different widths"), ("0", "31", "with opposite bit orders")],
+	"left, right, written",
+	[("15", "0", "bus_to_uart_PADDR[15:0]"), ("0", "31", "bus_to_uart_PADDR")],
 )
-def test_bus_net_whose_ports_do_not_match_is_refused(linked, left, right, message):  # decision 4
+def test_bus_net_joins_ports_of_other_widths_and_bit_orders(linked, left, right, written):
+	# step 7g: logical bits meet by number (IEEE 1685-2022 6.5.5.2, B.1.7 b)
 	_uart_port(linked, "paddr_i").wire.vectors = [_vector(left, right)]
-	listed = f"bus.m0_paddr_o \\[31:0\\], uart.paddr_i \\[{left}:{right}\\]"
-	with pytest.raises(ValueError, match=f"'bus_to_uart_PADDR' joins ports {message} \\({listed}"):
-		_bus_nets(linked)
+	groups, ports = _bus_nets(linked)
+	assert dict(groups[2][1])["bus_to_uart_PADDR"] == 32
+	assert ports["uart"]["paddr_i"] == {None: written}
 
 
 def test_bus_net_with_shifted_bounds_is_accepted(linked):  # D12 item 2

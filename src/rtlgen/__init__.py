@@ -165,8 +165,7 @@ def _port_connections(linked):
 				**ad_hoc.get(name, {}).get(port.name, {}),
 				**ties.get(name, {}).get(port.name, {}),
 			}
-			if port.name in bus.get(name, {}):
-				pieces[None] = bus[name][port.name]
+			pieces.update(bus.get(name, {}).get(port.name, {}))
 			if pieces:
 				expression = _port_expression(instance, port, pieces, unused, taken)
 				connections.setdefault(name, {})[port.name] = expression
@@ -353,6 +352,17 @@ def _selection(linked, connection, reference):
 		f"ad hoc connection '{connection}' takes part of "
 		f"{_port_text(instance, reference.port.name, None)}"
 	)
+	design_resolve = xactflow.parameter_resolver(linked.design.parameters)
+	return _part_select_bits(part_select, reference.port, resolve, owner, design_resolve, where)
+
+
+def _part_select_bits(part_select, port, resolve, owner, range_resolve, where):
+	"""The bits of a port that a partSelect selects (step 7d decision 3): None for the whole
+	port, or (left, right) in the port's numbering. The port's bounds are worked out with resolve,
+	its owner's parameters, and the range's with range_resolve. The range must lie inside the
+	port's bounds and run the same way as them, or be one bit; one that covers the whole port is
+	the whole port. Indices, a partSelect with no range and one on a port with no vector are
+	refused, each message led by where."""
 	if part_select.indices:
 		raise ValueError(
 			f"{where} by indices (partSelect): indices pick array elements, and port arrays are "
@@ -360,26 +370,10 @@ def _selection(linked, connection, reference):
 		)
 	if part_select.range is None:
 		raise ValueError(f"{where}, but its partSelect has no range")
-	bounds = _port_range(reference.port, resolve, owner)
+	bounds = _port_range(port, resolve, owner)
 	if bounds is None:
 		raise ValueError(f"{where}, but the port is one bit with no range to select from")
-	resolve = xactflow.parameter_resolver(linked.design.parameters)
-	selected = []
-	for side, expression in (("left", part_select.range.left), ("right", part_select.range.right)):
-		try:
-			value = xactflow.evaluate(expression, resolve)
-		except xactflow.ExpressionError as error:
-			raise ValueError(
-				f"{where}: the {side} bound of its range, {expression.value}, cannot be worked "
-				f"out: {error}"
-			) from error
-		if not isinstance(value, int) or value < 0:
-			raise ValueError(
-				f"{where}: the {side} bound of its range, {expression.value}, works out to "
-				f"{value!r}, not a whole number of 0 or more"
-			)
-		selected.append(value)
-	left, right = selected
+	left, right = _range_bounds(part_select.range, range_resolve, where)
 	low, high = sorted(bounds)
 	if not (low <= left <= high and low <= right <= high):
 		raise ValueError(
@@ -468,8 +462,7 @@ def _check_overlaps(linked):
 			for other, first in ranges.items():
 				if other == bits:
 					continue
-				whole = other is None or bits is None
-				if whole or max(min(other), min(bits)) <= min(max(other), max(bits)):
+				if _overlaps(other, bits):
 					who = (
 						f"ad hoc connection '{name}' reaches" if first == name
 						else f"ad hoc connections '{first}' and '{name}' reach"
@@ -485,6 +478,34 @@ def _check_overlaps(linked):
 def _range_text(bits):
 	"""'[<left>:<right>]', or 'the whole port' for None."""
 	return "the whole port" if bits is None else f"[{bits[0]}:{bits[1]}]"
+
+
+def _range_bounds(bounds_range, resolve, where):
+	"""The (left, right) of a range, worked out with resolve: whole numbers of 0 or more (step 7d
+	decision 3), else refused, with where leading the message."""
+	selected = []
+	for side, expression in (("left", bounds_range.left), ("right", bounds_range.right)):
+		try:
+			value = xactflow.evaluate(expression, resolve)
+		except xactflow.ExpressionError as error:
+			raise ValueError(
+				f"{where}: the {side} bound of its range, {expression.value}, cannot be worked "
+				f"out: {error}"
+			) from error
+		if not isinstance(value, int) or value < 0:
+			raise ValueError(
+				f"{where}: the {side} bound of its range, {expression.value}, works out to "
+				f"{value!r}, not a whole number of 0 or more"
+			)
+		selected.append(value)
+	return tuple(selected)
+
+
+def _overlaps(first, second):
+	"""Whether two bit ranges (left, right) share a bit, where None is the whole port."""
+	if first is None or second is None:
+		return True
+	return max(min(first), min(second)) <= min(max(first), max(second))
 
 
 def _ad_hoc_nets(linked):
@@ -801,15 +822,20 @@ def _assign_lines(linked):
 
 
 def _bus_nets(linked):
-	"""The bus nets (step 6): for each interconnection in design order, (its name, [(net name,
-	width), ...]), and instance name -> {port name -> net name, or the constant of a default}.
-	Each logical port that both ends map is one net, named <interconnection>_<logical port>, in
-	the first end's port-map order (D18). A logical port that only one end maps makes no net: its
-	input may take the abstraction definition's default value (step 7f, _one_end_default). The
-	checks are D19's; what rtlgen can't wire yet is refused here and in _check_interconnection and
-	_check_port_maps (D20)."""
+	"""The bus nets (steps 6, 7f, 7g): for each interconnection in design order, (its name,
+	[(net name, width), ...]), and instance name -> {port name -> {bits -> expression}}, with
+	bits None for the whole port or the (left, right) a port map's partSelect selects, and the
+	expression a net, a slice of one, or the constant of a default. Each logical port that both
+	ends map is one net, named <interconnection>_<logical port>, in the first end's port-map
+	order (D18), numbered like the logical port and covering every logical bit either end maps
+	(step 7g decision 1): each port map is connected to the net's slice of the logical bits it
+	carries (_net_slice). A logical port that only one end maps makes no net: its input may take
+	the abstraction definition's default value (step 7f, _one_end_default). The checks are D19's
+	(_check_bus_bits, _add_bus_piece); what rtlgen can't wire yet is refused here and in
+	_check_interconnection, _check_port_maps and _port_map_pieces (D20)."""
 	groups = []
 	ports = {}
+	owners = {}
 	ad_hoc, _ = _ad_hoc_nets(linked)
 	model = linked.component.model or ipxact.Model()
 	taken = {
@@ -818,10 +844,11 @@ def _bus_nets(linked):
 	}
 	taken.update({name: f"instance '{name}'" for name in linked.instances})
 	taken.update({name: f"ad hoc net '{name}'" for name, width in ad_hoc})
-	ad_hoc_ports = {}
+	ad_hoc_bits = {}
 	for connection in _ad_hoc_names(linked):
-		for key in _ad_hoc_keys(linked, connection):
-			ad_hoc_ports.setdefault(key[:2], connection)
+		for instance, port, bits in _ad_hoc_keys(linked, connection):
+			if instance is not None:
+				ad_hoc_bits.setdefault((instance, port), []).append((bits, connection))
 	tied = _tied_connections(linked)
 	for monitor in linked.monitor_interconnections:
 		raise ValueError(
@@ -838,22 +865,26 @@ def _bus_nets(linked):
 		names.add(interconnection.name)
 		_check_interconnection(interconnection)
 		first, second = interconnection.endpoints
-		first_maps = {port_map.logical_port: port_map.physical_port
-			for port_map in first.bus_interface.abstraction_types[0].port_maps}
-		second_maps = {port_map.logical_port: port_map.physical_port
-			for port_map in second.bus_interface.abstraction_types[0].port_maps}
-		ends = ((first, first_maps, second_maps), (second, second_maps, first_maps))
-		for end, maps, other in ends:
-			for logical, physical in maps.items():
-				if logical not in other:
+		first_pieces = _port_map_pieces(interconnection, first)
+		second_pieces = _port_map_pieces(interconnection, second)
+		ends = ((first, first_pieces, second_pieces), (second, second_pieces, first_pieces))
+		for end, own, other in ends:
+			for logical, pieces in own.items():
+				if logical in other:
+					continue
+				for piece in pieces:
 					default = _one_end_default(
-						linked, interconnection, end, logical, physical, ad_hoc_ports
+						linked, interconnection, end, logical, piece, ad_hoc_bits
 					)
 					if default is not None:
-						ports.setdefault(end.instance.instance_name, {})[physical] = default
+						what = (
+							f"the default of logical port '{logical}' in interconnection "
+							f"'{interconnection.name}'"
+						)
+						_add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, default, what)
 		nets = []
-		for logical, physical in first_maps.items():
-			if logical not in second_maps:
+		for logical in first_pieces:
+			if logical not in second_pieces:
 				continue
 			net = f"{interconnection.name}_{logical}"
 			what = f"bus net '{net}' of interconnection '{interconnection.name}'"
@@ -863,30 +894,159 @@ def _bus_nets(linked):
 					f"{what} has the same name as {taken[net]}: they would clash in the module"
 				)
 			taken[net] = what
-			sides = [(first, physical), (second, second_maps[logical])]
-			width = _bus_net_width(net, sides)
-			_check_bus_directions(net, sides)
-			nets.append((net, width))
-			for end, name in sides:
-				instance = end.instance.instance_name
-				if ad_hoc_ports.get((instance, name)) in tied:  # step 7c decision 6
-					raise ValueError(
-						f"port '{name}' of instance '{instance}' is on {what} and is tied by "
-						f"ad hoc connection '{ad_hoc_ports[(instance, name)]}': a tied port "
-						"can't be in another connection"
-					)
-				if (instance, name) in ad_hoc_ports:
-					raise ValueError(
-						f"port '{name}' of instance '{instance}' is on {what} and in ad hoc "
-						f"connection '{ad_hoc_ports[(instance, name)]}': a port on both is not "
-						"supported yet"
-					)
-				ports.setdefault(instance, {})[name] = net
+			sides = ((first, first_pieces[logical]), (second, second_pieces[logical]))
+			_check_bus_bits(net, sides)
+			high = max(carried[0] for end, pieces in sides for port, bits, carried in pieces)
+			nets.append((net, high + 1))
+			for end, pieces in sides:
+				for piece in pieces:
+					expression = _net_slice(net, piece[2], high)
+					_add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what)
 		groups.append((interconnection.name, nets))
 	return groups, ports
 
 
-def _one_end_default(linked, interconnection, end, logical, physical, ad_hoc_ports):
+def _port_map_pieces(interconnection, end):
+	"""The port maps of an interconnection's end by logical port, in port-map order: logical
+	port -> [(physical port, bits, (left, right))], with bits None for the whole physical port or
+	the (left, right) its partSelect selects, and (left, right) the logical bits it carries (step
+	7g). They are in the component, so they are worked out with the instance's parameters, as
+	port widths are (decision 4, D12): the partSelect as in step 7d (_part_select_bits), the
+	logical range in _logical_bits. Logical bits mapped twice are refused (SCR 6.20); physical
+	bits mapped twice are refused in _add_bus_piece."""
+	instance = end.instance.instance_name
+	where = (
+		f"bus interface '{end.bus_interface.name}' of instance '{instance}' in interconnection "
+		f"'{interconnection.name}'"
+	)
+	resolve = _resolver(end.instance)
+	owner = f"instance '{instance}'"
+	ports = {port.name: port for port in end.instance.component.model.ports}
+	pieces = {}
+	for port_map in end.bus_interface.abstraction_types[0].port_maps:
+		logical = port_map.logical_port
+		port = ports[port_map.physical_port]
+		maps = f"{where} maps logical port '{logical}'"
+		bits = None
+		if port_map.part_select is not None:
+			bits = _part_select_bits(
+				port_map.part_select, port, resolve, owner, resolve,
+				f"{maps} to part of port '{port.name}'",
+			)
+		bounds = bits if bits is not None else _port_range(port, resolve, owner)
+		width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
+		carried = _logical_bits(port_map, width, resolve, maps)
+		for other_port, other_bits, other in pieces.get(logical, []):
+			if _overlaps(carried, other):
+				raise ValueError(
+					f"{maps} twice at logical bits that overlap ({_range_text(other)} and "
+					f"{_range_text(carried)}): each logical bit is mapped once (SCR 6.20)"
+				)
+		pieces.setdefault(logical, []).append((port, bits, carried))
+	return pieces
+
+
+def _logical_bits(port_map, width, resolve, maps):
+	"""The logical bits (left, right) a port map carries for width physical bits (step 7g
+	decisions 4 and 5): its logical range, or [width-1:0] when it has none (IEEE 1685-2022 B.1.7
+	b). A logical range must work out to whole numbers of 0 or more, run down, and have as many
+	bits as the physical side (SCR 6.18), with maps leading the message."""
+	if port_map.logical_range is None:
+		return (width - 1, 0)
+	left, right = _range_bounds(port_map.logical_range, resolve, f"{maps} (logical range)")
+	if left < right:
+		raise ValueError(
+			f"{maps} as logical bits [{left}:{right}], an ascending range: not supported yet"
+		)
+	if left - right + 1 != width:
+		raise ValueError(
+			f"{maps} as logical bits [{left}:{right}] ({left - right + 1} bits) to {width} "
+			f"physical bit{'s' * (width > 1)}: they must be as many (SCR 6.18)"
+		)
+	return (left, right)
+
+
+def _net_slice(net, carried, high):
+	"""How the logical bits (left, right) a port map carries are written on its bus net, which
+	is numbered [high:0] (step 7g decisions 1 and 5): the net when they are all of it,
+	'<net>[<bit>]' for one bit, else '<net>[<left>:<right>]'."""
+	if carried == (high, 0):
+		return net
+	if carried[0] == carried[1]:
+		return f"{net}[{carried[0]}]"
+	return f"{net}[{carried[0]}:{carried[1]}]"
+
+
+def _check_bus_bits(net, sides):
+	"""Refuse what a bus net can't carry, from its two sides as (end, pieces) (D19 item 3, by
+	logical bits since step 7g): two inputs or two outputs on the same logical bits
+	(_check_bus_directions), and an input whose logical bits only its own end maps, which
+	nothing drives (step 7g decision 2). An output's or inout's bits that only its own end maps
+	are driven and not read."""
+	(first, first_pieces), (second, second_pieces) = sides
+	for first_port, first_bits, first_carried in first_pieces:
+		for second_port, second_bits, second_carried in second_pieces:
+			if _overlaps(first_carried, second_carried):
+				_check_bus_directions(net, [(first, first_port.name), (second, second_port.name)])
+	for (end, pieces), (_, other) in (sides, sides[::-1]):
+		reached = set()
+		for port, bits, (left, right) in other:
+			reached.update(range(right, left + 1))
+		for port, bits, (left, right) in pieces:
+			alone = set(range(right, left + 1)) - reached
+			if alone and port.wire.direction is ipxact.Direction.IN:
+				runs = ", ".join(_range_text(run) for run in _bit_runs(alone))
+				raise ValueError(
+					f"{_port_text(end.instance.instance_name, port.name, bits)}, an input, "
+					f"carries logical bits {runs} of bus net '{net}', which only its own end maps, "
+					"so nothing drives them: map them at the other end too, or narrow the "
+					"logical range"
+				)
+
+
+def _bit_runs(bits):
+	"""Bit numbers as runs (high, low) of consecutive bits, from the highest."""
+	runs = []
+	for bit in sorted(bits, reverse=True):
+		if runs and runs[-1][1] == bit + 1:
+			runs[-1] = (runs[-1][0], bit)
+		else:
+			runs.append((bit, bit))
+	return runs
+
+
+def _add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what):
+	"""Connect the bits of an instance port that a port map maps, piece (port, bits, logical
+	bits), to expression, which what names, in ports (_bus_nets), with owners keeping what each
+	is. Bits that an ad hoc connection or another bus piece also reaches are refused (D19 item 5
+	and step 7c decision 6, by bits since step 7g decision 3): a port bit takes one expression."""
+	instance = end.instance.instance_name
+	port, bits, _ = piece
+	where = _port_text(instance, port.name, bits)
+	verb = "is" if bits is None else "are"
+	for other, connection in ad_hoc_bits.get((instance, port.name), []):
+		if _overlaps(bits, other):
+			if connection in tied:
+				raise ValueError(
+					f"{where} {verb} on {what} and {verb} tied by ad hoc connection "
+					f"'{connection}': a tied port can't be in another connection"
+				)
+			raise ValueError(
+				f"{where} {verb} on {what} and in ad hoc connection '{connection}': a port bit "
+				"can't be on both"
+			)
+	placed = ports.setdefault(instance, {}).setdefault(port.name, {})
+	for other in placed:
+		if _overlaps(bits, other):
+			raise ValueError(
+				f"{where} {verb} on {what}, and {_port_text(instance, port.name, other)} on "
+				f"{owners[(instance, port.name, other)]}: a port bit can't be on both"
+			)
+	placed[bits] = expression
+	owners[(instance, port.name, bits)] = what
+
+
+def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 	"""What the physical port of a logical port that only one end of an interconnection maps is
 	connected to (step 7f): for an input, the default value of the logical port in its
 	abstraction definition (IEEE 1685-2022 7.5.5 Rule A), as a sized constant (decisions 2 and
@@ -895,8 +1055,11 @@ def _one_end_default(linked, interconnection, end, logical, physical, ad_hoc_por
 	input, refused unless an ad hoc connection reaches it, decision 4). Refused: a logical port
 	with match, which both ends must map (SCR 6.33, decision 6), an input with a default that an
 	ad hoc connection also reaches (decision 5), and an abstractionRef that sets parameter
-	values of the abstraction definition (decision 7)."""
+	values of the abstraction definition (decision 7). piece is (port, bits, logical bits), as
+	_port_map_pieces gives it: since step 7g the default may fill a slice of the port."""
 	instance = end.instance.instance_name
+	pin, bits, _ = piece
+	physical = pin.name
 	where = (
 		f"interconnection '{interconnection.name}': logical port '{logical}' is mapped only by bus "
 		f"interface '{end.bus_interface.name}' of instance '{instance}'"
@@ -918,21 +1081,22 @@ def _one_end_default(linked, interconnection, end, logical, physical, ad_hoc_por
 			f"{where}, but abstraction definition {definition.vlnv} sets match on it, so both ends "
 			"must map it (SCR 6.33)"
 		)
-	pin = next(p for p in end.instance.component.model.ports if p.name == physical)
 	if pin.wire.direction is not ipxact.Direction.IN or port.wire.default_value is None:
 		return None
-	if (instance, physical) in ad_hoc_ports:
-		raise ValueError(
-			f"{where}, so its input '{physical}' takes the abstraction definition's default value, "
-			f"and it is also in ad hoc connection '{ad_hoc_ports[(instance, physical)]}': a port "
-			"can't take both"
-		)
+	for other, connection in ad_hoc_bits.get((instance, physical), []):
+		if _overlaps(bits, other):
+			raise ValueError(
+				f"{where}, so its input '{physical}' takes the abstraction definition's default "
+				f"value, and it is also in ad hoc connection '{connection}': a port can't take both"
+			)
 	if reference.config_element_values:
 		raise ValueError(
 			f"{where}, whose abstractionRef sets parameter values of abstraction definition "
 			f"{definition.vlnv} (configurableElementValues): not supported yet"
 		)
-	bounds = _port_range(pin, _resolver(end.instance), f"instance '{instance}'")
+	bounds = bits if bits is not None else _port_range(
+		pin, _resolver(end.instance), f"instance '{instance}'"
+	)
 	width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
 	text = port.wire.default_value.value.strip()
 	what = (
@@ -940,32 +1104,6 @@ def _one_end_default(linked, interconnection, end, logical, physical, ad_hoc_por
 		f"abstraction definition's default value {text}"
 	)
 	return _sized_constant(text, width, xactflow.parameter_resolver(definition.parameters), what)
-
-
-def _bus_net_width(net, sides):
-	"""The width of a bus net, from its two sides as (end, port name): both ports need the same
-	width and bit order (D12, D19 item 2)."""
-	shapes = []
-	for end, name in sides:
-		instance = end.instance.instance_name
-		port = next(p for p in end.instance.component.model.ports if p.name == name)
-		bounds = _port_range(port, _resolver(end.instance), f"instance '{instance}'")
-		width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
-		shapes.append((f"{instance}.{name}", bounds, width))
-	listed = ", ".join(
-		f"{where} " + (f"[{bounds[0]}:{bounds[1]}]" if bounds else "1 bit")
-		for where, bounds, width in shapes
-	)
-	if len({width for where, bounds, width in shapes}) > 1:
-		raise ValueError(
-			f"bus net '{net}' joins ports of different widths ({listed}): "
-			"part selects are not supported yet"
-		)
-	if len({bounds[0] > bounds[1] for where, bounds, width in shapes if width > 1}) > 1:
-		raise ValueError(
-			f"bus net '{net}' joins ports with opposite bit orders ({listed}): not supported yet"
-		)
-	return shapes[0][2]
 
 
 def _check_bus_directions(net, sides):
@@ -1027,17 +1165,13 @@ def _check_interconnection(interconnection):
 
 
 def _check_port_maps(where, end):
-	"""Refuse a port map of an interconnection's end that rtlgen can't wire yet (D20 item 4)."""
+	"""Refuse a port map of an interconnection's end that rtlgen can't wire yet (D20 item 4).
+	Ranges, partSelects and repeated maps are checked in _port_map_pieces (step 7g)."""
 	ports = {port.name: port for port in end.instance.component.model.ports}
-	logicals = set()
-	physicals = {}
 	for port_map in end.bus_interface.abstraction_types[0].port_maps:
 		logical = port_map.logical_port
 		physical = port_map.physical_port
 		maps = f"{where} maps logical port '{logical}'"
-		if logical in logicals:
-			raise ValueError(f"{maps} twice: not supported yet")
-		logicals.add(logical)
 		if port_map.is_informative:
 			raise ValueError(f"{maps} for information only (isInformative): not supported yet")
 		if port_map.logical_tie_off is not None:
@@ -1046,26 +1180,11 @@ def _check_port_maps(where, end):
 			)
 		if port_map.invert:
 			raise ValueError(f"{maps} inverted (invert): not supported yet")
-		if port_map.logical_range is not None:
-			raise ValueError(
-				f"{maps} in part (logicalRange): part selects are not supported yet"
-			)
-		if port_map.part_select is not None:
-			raise ValueError(
-				f"{maps} to part of port '{physical}' (partSelect): "
-				"part selects are not supported yet"
-			)
 		if port_map.sub_port_refs:
 			raise ValueError(
 				f"{maps} to a sub-port of port '{physical}' (subPortReference): "
 				"sub-ports of structured ports are not supported yet"
 			)
-		if physical in physicals:
-			raise ValueError(
-				f"{where} maps port '{physical}' twice (logical ports "
-				f"'{physicals[physical]}' and '{logical}'): not supported yet"
-			)
-		physicals[physical] = logical
 		port = ports.get(physical)
 		if port is None:
 			raise ValueError(f"{maps} to port '{physical}', which the component does not have")

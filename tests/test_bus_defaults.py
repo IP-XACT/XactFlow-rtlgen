@@ -76,7 +76,7 @@ def test_default_is_written_in_the_inputs_connection(linked, logical, value, por
 	_default(linked, value, logical)
 	groups, ports = _bus_nets(linked)
 	assert f"bus_to_uart_{logical}" not in [net for net, width in dict(groups)["bus_to_uart"]]
-	assert ports["bus"][port] == written
+	assert ports["bus"][port] == {None: written}
 
 
 def test_export_writes_the_default_and_leaves_the_other_end_open(library, linked, tmp_path):
@@ -171,7 +171,7 @@ def test_default_takes_the_abstraction_definitions_parameters(linked):  # E.3.7
 	_definition(linked).parameters.append(baudrate)
 	_unmap(linked, "uart")
 	_default(linked, "BAUDRATE/115200")
-	assert _bus_nets(linked)[1]["bus"]["m0_pslverr_i"] == "1'b1"
+	assert _bus_nets(linked)[1]["bus"]["m0_pslverr_i"] == {None: "1'b1"}
 
 
 @pytest.mark.parametrize(
