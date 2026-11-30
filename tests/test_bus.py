@@ -110,10 +110,10 @@ def test_other_than_one_abstraction_type_is_refused(linked, count):  # decision 
 		_bus_nets(linked)
 
 
-def test_exclude_ports_is_refused(linked):  # decision 9
+def test_excluded_port_in_no_port_map_is_refused(linked):  # step 7h, IEEE 1685-2022 7.4.2
 	end = _interconnection(linked, "bus_to_uart").endpoints[0]
-	end.source.exclude_ports = [ipxact.TextValue(value="PSLVERR")]
-	message = "interface 'm0' of instance 'bus' .* excludes logical ports PSLVERR"
+	end.source.exclude_ports = [ipxact.TextValue(value="PSLVERR")]  # a logical port, not a pin
+	message = "interface 'm0' of instance 'bus' .* excludes port 'PSLVERR', which no port map"
 	with pytest.raises(ValueError, match=message):
 		_bus_nets(linked)
 
@@ -132,7 +132,6 @@ def _uart_port(linked, name):
 @pytest.mark.parametrize(
 	"field, value, message",
 	[
-		("is_informative", True, "for information only \\(isInformative\\)"),
 		("logical_tie_off", ipxact.Expression(value="0"), "to a constant \\(logicalTieOff\\)"),
 		("invert", True, "inverted \\(invert\\)"),
 		(

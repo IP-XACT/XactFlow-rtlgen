@@ -3,16 +3,18 @@
 A [XactFlow](https://github.com/IP-XACT/XactFlow) exporter plugin that generates a
 SystemVerilog top-level module from an IEEE 1685-2022 (IP-XACT) design.
 
-It is being written step by step. Steps 1 to 6 are done: the plugin is registered with
+It is being written step by step. Steps 1 to 7 are done: the plugin is registered with
 XactFlow as the `rtl` subcommand, links the design against its library, names the module from
 the component that holds the design, and writes the module with that component's ports and
 one instance per subcomponent, each named after the module its component gives, with its
 module parameters and their values in this design. Instances are wired to each other and to
 the top ports through the design's ad hoc connections: one `wire` per net between instances,
-and a net that reaches a top port is that port. Bus interconnections between two instances
-are wired too: one `wire` per logical port that both ends map, named
-`<interconnection>_<logical port>`. Unconnected ports, tie-offs and bit ranges come in the next
-step.
+and a net that reaches a top port, or a slice of one, is that port or slice. Bus
+interconnections between two instances are wired too: one `wire` per logical port that both
+ends map, named `<interconnection>_<logical port>` and numbered like the logical port. Ports
+may be connected in parts (written as concatenations), tied to constants (`tiedValue`) or left
+open; an input that only one end of a bus maps takes the abstraction definition's default
+value. Hierarchy and design configurations come in the next step.
 
 ## Use
 
@@ -30,17 +32,25 @@ not handle yet (see `docs/decisions.md`):
   whose value cannot be worked out, parameters on the top itself;
 - a top port it cannot declare: a non-wire or array port, one with several vectors, or one
   named like an instance;
-- an ad hoc connection it cannot wire yet: ports of different widths or bit orders, a phantom,
-  array or non-wire port, a part select, a sub-port, a tie-off, a net that joins two top
-  ports, an instance output driving a top input, a top output nothing drives, or a connection
-  name that clashes with an instance or a top port or is used twice;
+- an instance port it cannot leave open: an input that nothing reaches, or bits of one, and a
+  bus interface with `connectionRequired` that no interconnection uses;
+- an ad hoc connection it cannot wire yet: whole ports of different widths, opposite bit
+  orders, a phantom, array or non-wire port, a sub-port, a part select it cannot take (indices,
+  outside the port, against it, partly overlapping another), a net that joins two top ports or
+  slices, an instance output driving a top input, a top output or bits of one that nothing
+  drives, or a connection name that clashes with an instance or a top port or is used twice;
+- a tie-off it cannot write: a value on an instance output or `inout` or on a top input or
+  `inout`, `default` on a port with no default value or on part of a port, a value that does
+  not fit the port or cannot be worked out, or a tied port in another connection;
 - a bus interconnection it cannot wire yet: a monitor interconnection, a top bus interface
   (`hierInterface`), more than two ends, modes other than an initiator with a target, no or
-  several abstraction types, excluded ports, a port map that is informative, tied off,
-  inverted, partial or to a sub-port, a logical port mapped by one end only or twice, a
-  physical port mapped twice, missing, phantom, an array or not a wire, ports of different
-  widths or bit orders, two inputs or two outputs on one net, a net name that clashes, an
-  interconnection name used twice, or a port on both a bus net and an ad hoc connection.
+  several abstraction types, an excluded port no port map uses, a port map that is tied off
+  (`logicalTieOff`), inverted or to a sub-port, an ascending logical range, ranges of unequal
+  size, logical or physical bits mapped twice, a physical port that is missing, phantom, an
+  array or not a wire, input bits that only one end maps, a logical port with `match` that only
+  one end maps, a default it cannot write, two inputs or two outputs on the same bits, a net
+  name that clashes, an interconnection name used twice, or a port bit on both a bus net and an
+  ad hoc connection.
 
 ## Docs
 

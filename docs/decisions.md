@@ -145,13 +145,15 @@ entry, and the old one is marked superseded rather than edited.
 - **Revisit if:**
   - Hierarchy is supported (step 8): accept 2.
   - Real SoCs (step 9): Didactic writes `Verilog` on its 30 component instantiations, so 6
-    refuses Didactic. Decide again then.
+    refuses Didactic. Decide again then. Dropped 2026-11-27: Didactic is no longer a step 9
+    input.
   - A real input sets `isVirtual`: decide what a virtual instance means for its connections (7).
   - A real input has a component whose views give different module names: an option to pick the
     view, or the view a design configuration chooses (step 8).
 
 ## D5. Every name rtlgen writes is a simple identifier
-*2026-11-19 · active · names added for step 4 (2026-11-24), 5 (2026-11-25) and 6 (2026-11-26)*
+*2026-11-19 · active · names added for step 4 (2026-11-24), 5 (2026-11-25), 6 (2026-11-26) and 7
+(2026-11-27)*
 
 - **Decision:** every name the exporter writes into SystemVerilog must be a simple identifier: a
   letter or `_`, then letters, digits, `_` or `$` (IEEE 1800 5.6). Any other name is refused,
@@ -160,8 +162,9 @@ entry, and the old one is marked superseded rather than edited.
   name (D4) and each instance name; from step 3 each module parameter name (D6); from step 4
   each ad hoc connection name, which names its net (D9), and each port name in an instance's
   port list (D10); from step 5 each top port name in the module header (D14); from step 6 each
-  bus net name (D18) and each physical port in a port map (D20). Later steps add their names
-  here, not a rule of their own.
+  bus net name (D18) and each physical port in a port map (D20); from step 7 each unused wire
+  (D23 item 5), built from names already checked. Later steps add their names here, not a rule
+  of their own.
 - **Why:** one rule in one place: a new kind of name needs no new decision, and copies of a rule
   cannot drift apart. The reasons against escaped identifiers, repairing names and checking
   keywords are those of D1 (considered, 5).
@@ -282,7 +285,8 @@ entry, and the old one is marked superseded rather than edited.
 - **Revisit if:** hierarchy is supported (step 8).
 
 ## D9. One wire per ad hoc connection, named after it
-*2026-11-24 · active · items 2 and 4 extended to top ports by D15 and D16 (2026-11-25)*
+*2026-11-24 · active · items 2 and 4 extended to top ports by D15 and D16 (2026-11-25); item 2 by
+bits since D23 (2026-11-27)*
 
 - **Decision:** each ad hoc connection between instances becomes one net, named after the
   connection, and each of its ports is connected to it.
@@ -327,12 +331,12 @@ entry, and the old one is marked superseded rather than edited.
   - Top-level ports (step 5): connections that share only a top port (the example's `clk_i` is
     in five) must become one net through it. Done: D15.
   - Bit ranges (step 7): one port in several connections with different bits is the normal case
-    there, so merging by whole port no longer fits.
+    there, so merging by whole port no longer fits. Done: D23.
   - The IEEE 1685 working group says what a port in two ad hoc connections means.
   - `xactflow link` reports duplicate connection names.
 
 ## D10. Ports in the component's order
-*2026-11-24 · active*
+*2026-11-24 · active · "only connected ports are listed" superseded by D21 (2026-11-27)*
 
 - **Decision:** an instance with connected ports is written `<module> <instance name> ( ... );`,
   with one `.<port>(<net>)` per line, four spaces deep, in the order of its component's ports
@@ -342,7 +346,7 @@ entry, and the old one is marked superseded rather than edited.
   side, and it does not change when the design lists its connections in another order.
 - **Considered:** the order of the connections in the design: the port list would follow how
   the design happens to be written.
-- **Revisit if:** unconnected ports (step 7) are written too.
+- **Revisit if:** unconnected ports (step 7) are written too. Done: D21.
 
 ## D11. Connections to top ports wait for step 5
 *2026-11-24 · superseded by D15 (2026-11-25)*
@@ -358,7 +362,8 @@ entry, and the old one is marked superseded rather than edited.
 - **Revisit if:** top-level ports are written (step 5). Done: D15.
 
 ## D12. Ports on a net have the same width and bit order
-*2026-11-24 · active · extended to top ports by D16 (2026-11-25), to bus nets by D19 (2026-11-26)*
+*2026-11-24 · active · extended to top ports by D16 (2026-11-25), to bus nets by D19 (2026-11-26);
+item 3 superseded by D23 (2026-11-27); items 3 and 4 on bus nets by D26 (2026-11-30)*
 
 - **Decision:** all ports on a net must have the same width and the same bit order. The net is
   declared `[W-1:0]`, or with no range for one bit.
@@ -376,10 +381,12 @@ entry, and the old one is marked superseded rather than edited.
 - **Considered:** accepting opposite bit orders, connected left to right as SystemVerilog does:
   a guess about the standard.
 - **Revisit if:** part selects are supported (step 7), or the standard's bit mapping for
-  opposite orders is checked.
+  opposite orders is checked. Done: D23 for ad hoc nets, where item 4 stays; D26 for bus nets,
+  where the standard defines the mapping.
 
 ## D13. What rtlgen cannot wire yet is refused
-*2026-11-24 · active · extended to top ports by D17 (2026-11-25), to buses by D20 (2026-11-26)*
+*2026-11-24 · active · extended to top ports by D17 (2026-11-25), to buses by D20 (2026-11-26);
+items 4 and 6 superseded by D23 and D22 (2026-11-27)*
 
 - **Decision:** an ad hoc connection with any of these is refused, with a message naming the
   connection and, for 1 to 5, the port and its instance:
@@ -396,7 +403,8 @@ entry, and the old one is marked superseded rather than edited.
 - **Considered:** leaving a phantom port out of its net with no message: the connection would
   lose an end silently.
 - **Revisit if:** tie-offs and bit ranges are supported (step 7: 4 and 6), or a real input
-  (step 9) has structured, transactional or array ports, or sub-ports.
+  (step 9) has structured, transactional or array ports, or sub-ports. Done for 4 and 6: D23,
+  D22. Triglav has ad hoc connections to structured ports (step 9).
 
 ## D14. The module's ports are the containing component's
 *2026-11-25 · active*
@@ -438,7 +446,7 @@ entry, and the old one is marked superseded rather than edited.
   - A real input (step 9) uses phantom top ports, for example to pass a bus interface through.
 
 ## D15. A connection to a top port is wired to the port
-*2026-11-25 · active · supersedes D11*
+*2026-11-25 · active · supersedes D11; extended to top-port slices by D24 (2026-11-30)*
 
 - **Decision:** a net that reaches a top port is that port: its instance ports are written
   `.<port>(<top port>)`, and no `wire` is declared for it, as the module header declares it
@@ -460,10 +468,11 @@ entry, and the old one is marked superseded rather than edited.
      five `assign`s for one clock, and no way to write an `inout`.
   2. For two top ports: `assign <output> = <input>;`, or `alias`, as above.
 - **Revisit if:** a real input (step 9) has a pass-through between top ports; bit ranges (step 7)
-  make merging by whole port wrong, as for D9.
+  make merging by whole port wrong, as for D9. Done: D24.
 
 ## D16. Checks at top ports
-*2026-11-25 · active · item 1 extended to bus nets by D19 (2026-11-26)*
+*2026-11-25 · active · item 1 extended to bus nets by D19 (2026-11-26); items 3 and 4 by bits since
+D24 (2026-11-30)*
 
 - **Decision:** on top of D14 and D15:
   1. Names: a top port with the same name as an instance is refused, and so is a net named
@@ -501,10 +510,12 @@ entry, and the old one is marked superseded rather than edited.
     reached, and their drivers as drivers. Done: no change yet, as D20 item 2 refuses
     `hierInterface`s until step 8.
   - Tie-offs and default drivers (step 7): an undriven output with a `tiedValue` or a
-    `<drivers>` default can be written.
+    `<drivers>` default can be written. Done: D22, through a `tiedValue` only, as an output has
+    no `<drivers>` default (SCR 6.23).
 
 ## D17. What rtlgen cannot write at a top port is refused
-*2026-11-25 · active*
+*2026-11-25 · active · item 3 superseded by D22 (2026-11-27), item 2's `partSelect` by D24
+(2026-11-30)*
 
 - **Decision:** the refusals of D13, for the top-port end:
   1. When declaring any top port, connected or not (D14): a port that is not a wire port, one
@@ -519,10 +530,10 @@ entry, and the old one is marked superseded rather than edited.
 - **Considered:** skipping an unsupported top port that nothing connects instead of refusing
   it: drops a port from the module silently, against D14.
 - **Revisit if:** part selects and tie-offs are supported (step 7), or a real input (step 9) has
-  structured, transactional or array top ports.
+  structured, transactional or array top ports. Done for step 7: D22, D24.
 
 ## D18. One wire per logical port of a bus interconnection
-*2026-11-26 · active*
+*2026-11-26 · active · item 2's width superseded by D26 (2026-11-30)*
 
 - **Decision:** an interconnection between two instances' bus interfaces becomes one net for
   each logical port that both ends map, and each end's physical port is connected to it.
@@ -550,10 +561,11 @@ entry, and the old one is marked superseded rather than edited.
   3. One flat block of wires with no comments: hard to scan. Wires sorted by name: mixes ad hoc
      and bus wires and loses the design's order.
 - **Revisit if:** broadcast, `hierInterface` or monitor interconnections are supported (D20),
-  or bit ranges (step 7) map parts of logical ports.
+  or bit ranges (step 7) map parts of logical ports. Done for bit ranges: D26.
 
 ## D19. Checks on bus nets
-*2026-11-26 · active · extends D12 and D16 item 1 to bus nets*
+*2026-11-26 · active · extends D12 and D16 item 1 to bus nets; item 1 superseded by D25, items 2 and
+5 by D26 (2026-11-30)*
 
 - **Decision:** on top of D18:
   1. Both ends map the same logical ports: a logical port that one end maps and the other does
@@ -597,10 +609,13 @@ entry, and the old one is marked superseded rather than edited.
      reach a top port, which needs new rules for its name (D18) and its directions (item 3).
      Letting one of them win silently: drops a connection the design asks for.
 - **Revisit if:** tie-offs and default values are supported (step 7: item 1), part selects
-  (step 7: item 2), or a real input (step 9) wires a bus port ad hoc as well (item 5).
+  (step 7: item 2), or a real input (step 9) wires a bus port ad hoc as well (item 5). Done for
+  step 7: D25, D26. Triglav taps two bus outputs ad hoc (D26, step 9).
 
 ## D20. What rtlgen cannot wire on a bus yet is refused
-*2026-11-26 · active · extends D13 to bus interconnections*
+*2026-11-26 · active · extends D13 to bus interconnections; item 3's `excludePorts` and item 4's
+`isInformative` superseded by D27, item 4's `logicalRange`, `partSelect` and repeated maps by D26
+(2026-11-30)*
 
 - **Decision:** refused, with a message saying where it sits:
   1. In the design: a `monitorInterconnection`.
@@ -633,4 +648,258 @@ entry, and the old one is marked superseded rather than edited.
 - **Revisit if:** tie-offs and bit ranges are supported (step 7: `logicalTieOff`,
   `logicalRange`, `partSelect`, `isInformative`, `excludePorts`), hierarchy and views (step 8:
   `hierInterface`, several `abstractionType`s), or a real input (step 9) uses mirrored or system
-  modes, broadcast, `invert` or monitor interconnections.
+  modes, broadcast, `invert` or monitor interconnections. Done for step 7: D26, D27;
+  `logicalTieOff` stays refused (D25).
+
+## D21. Open instance ports
+*2026-11-27 · active · supersedes D10's "only connected ports are listed"*
+
+- **Decision:** an instance port that no connection reaches is an open port.
+  1. An open output or `inout` is written `.<port>()`, among the connected ports, in the
+     component's order (D10).
+  2. An open input is refused, naming the port and its instance: it would float. A `tiedValue`
+     fixes it (D22): a value, `default` or `open`. A port's own `<drivers>` default is not
+     applied by itself.
+  3. A phantom port is left out, as it is not in the module. A port that is not a wire port, or
+     that has `<arrays>`, is refused.
+  4. A bus interface with `connectionRequired` that no interconnection uses is refused, naming
+     the instance and the bus interface.
+- **Why:** the instance then lists every port of its module, and an open output reads as open on
+  purpose, not forgotten. Verilator `-Wall` warns `PINCONNECTEMPTY` on `.<port>()` and
+  `PINMISSING` on a port left out; slang warns `empty-input-connection` or
+  `unconnected-input-port`; neither stops. An open input floats at `z`: wrong RTL with at most a
+  warning. IEEE 1685-2022 7.5.5 Rule C (p.177, and Table C.2 in C.31) says "a pin is not
+  considered connected from a component to its default value unless it appears in an ad hoc
+  connection as tiedValue == default", so a port's default is applied only through a tie. 6.7.1.2
+  e (p.72): with `connectionRequired`, a bus interface "shall be connected to another interface
+  for the integration to be valid", and xactflow does not check it (SCR 2.15).
+- **Considered:**
+  1. Leaving open ports out: Verilator `PINMISSING`, and the instance no longer shows its
+     module's ports. A `// unconnected` comment on each: noise.
+  2. Driving an open input from its port's `<drivers>` default: Rule C says it is not.
+  4. Leaving `connectionRequired` to xactflow: it does not check it.
+- **Revisit if:** xactflow checks SCR 2.15 (item 4).
+
+## D22. Tie-offs
+*2026-11-27 · active · supersedes D13 item 6 and D17 item 3*
+
+- **Decision:** an ad hoc connection with a `tiedValue` ties each port it names, and makes no net.
+  1. Form: the constant goes straight into the port connection, `.spare_i(1'b0)`. A top output is
+     driven by `assign <port> = <constant>;`, after the wires.
+  2. Literal: sized to the port, in hex for several bits (`16'hff`, no padding) and in binary for
+     one (`1'b0`).
+  3. Ports: an instance input or a top output may be tied to a value. An instance output or
+     `inout`, a top input or a top `inout` is refused.
+  4. `open`: accepted on every port, which is left open on purpose: an instance port is written
+     `.<port>()`, inputs included; a top input is unused; a top output is declared and not
+     driven.
+  5. `default`: each port's own default value, the `defaultValue` of its one driver, worked out
+     with its instance's parameters and written as in 2. Refused: a port with no default value
+     (SCR 6.25; every output, SCR 6.23), a `clockDriver` or `singleShotDriver`, several drivers,
+     a driver with a range or `viewRef`s.
+  6. A tied port that another connection reaches is refused, naming both: another ad hoc
+     connection, a second tie, a bus net, or an instance that drives a tied top output. To tie
+     several ports, list them in one tied connection.
+  7. Value: a whole number from 0 to 2^W-1, for the port's W bits, worked out with the design's
+     parameters; or bare lower-case `open` or `default`. Refused, naming the connection, the
+     value and the width: too big, negative, not whole, a fill literal (`'0`, `'1`), or what
+     cannot be worked out (`x`, `z`, `"open"`, `Open`).
+- **Why:** 7.5.2 b (p.176): a `tiedValue` is a number, `default` ("the default value defined in
+  the port declaration") or `open` ("intentionally left open"); SCR 14.1: an unsigned bit vector
+  sized to the port slice. Annex I (p.739) writes `open` and `3'h2` bare. A constant in the port
+  connection reads like hand-written RTL and needs no name. A value on an output or a top input
+  would fight its driver: Verilator `PORTSHORT` or `ASSIGNIN`, slang "expression is not
+  assignable". E.3.7 (pp.326-327): an expression sees only the parameters of its own document,
+  here the design. Strict values: SystemVerilog would cut a value that does not fit without a
+  word, and xactflow reads `'1` as 1 where SystemVerilog means all ones. xactflow's
+  `linked.ad_hoc_connections` leaves out a connection that reaches no instance port, such as a
+  tied top output, so rtlgen reads the connections from the design.
+- **Considered:**
+  1. A wire named after the connection, or a wire and an `assign`: a name for a constant.
+  2. Sized decimal; fill literals.
+  3. Ties on inputs only: a top output could not be given a value.
+  4. Refusing `open` on a top output: the standard allows it.
+  6. Merging the tie into the net it shares a port with; allowing the same value twice: two
+     expressions for one port.
+  7. Cutting a value to the port's width, as SystemVerilog does.
+- **Known gap:** xactflow cuts `3'h9` to its 3 bits before rtlgen sees it, so it is tied as 1.
+- **Revisit if:** xactflow keeps a literal's value whole, or a real input ties with a fill literal.
+
+## D23. Part selects at instance ends
+*2026-11-27 · active · supersedes D13 item 4 at instance ends; D9 item 2 and D12 item 3 by bits*
+
+- **Decision:** an ad hoc connection may reach part of an instance port.
+  1. Each connection is still one net (D9), as wide as the bits it takes. A port reached in parts
+     is written as a concatenation of its pieces from its left bit: `.status({SimpleWire, low})`.
+     A port reached whole is written as before.
+  2. Opposite bit orders stay refused (D12 item 4), between two ranges too, naming both.
+  3. Range: whole numbers of 0 or more, worked out with the design's parameters, inside the
+     port's bounds (its instance's parameters) and running the same way as them; one bit is
+     accepted; a range that covers the whole port is the whole port. Refused, naming the
+     connection, the port and the range: outside the bounds, against them, negative, not whole
+     or not worked out, indices (arrays), a `partSelect` with no range, one on a port with no
+     vector.
+  4. Connections at the same bits of a port are one net (D9 item 2, by bits); at separate bits,
+     separate nets joined at the port. Bits that partly overlap, a whole port and part of it
+     included, are refused, naming both connections and ranges.
+  5. Bits that no connection reaches: an input's are refused; an output's or `inout`'s are filled
+     by an unused wire `<instance>_<port>_<left>_<right>`, declared with the nets:
+     `wire [3:0] U2_status_3_0;`. Its name may not clash with another.
+  6. Ties (D22) on part of a port: a value on bits of an input, sized to them, inside the
+     concatenation (`.anotherPort({x, 3'h2})`); refused on bits of an output or `inout`. `open`
+     gives the bits an unused wire, an input's too. `default` on part of a port is refused. D22
+     item 6 applies by bits.
+- **Why:** 7.6.2 a (p.179): `partSelect` "defines the sub-range of the port being referenced";
+  C.22.2 (p.310): it selects consecutive bits. Annex I's `SimpleWire` (p.738) joins
+  `U1.anotherPort` whole to `U2.status[7:4]`. The standard does not say how an ad hoc
+  connection's bits pair up when ranges run opposite ways, nor what overlapping selections mean,
+  so both are refused. A concatenation keeps D9's net per connection, and the unused wire shows
+  which output bits nothing reads. Verilator lints `.d_o({b, spare})` clean.
+- **Considered:**
+  1. A net per split port, connected in slices: an invented name.
+  2. Pairing left to left, as the bus rule (6.5.5.1 b) does: the standard does not extend it to
+     ad hoc connections.
+  3. A single index as a bit select: indices are for arrays.
+  4. A subset as a slice of the wider net.
+  5. Refusing an output's unread bits unless tied `open`.
+  6. Taking default bits from the port's default value.
+- **Revisit if:** the IEEE 1685 working group says how ad hoc bits pair up, or a real input has
+  overlapping selections.
+
+## D24. Part selects at the top-port end
+*2026-11-30 · active · supersedes D17 item 2's `partSelect`; D15 and D16 items 3 and 4 by bits*
+
+- **Decision:** an ad hoc connection may reach part of a top port.
+  1. A net that reaches a slice of a top port is that slice, with no wire (D15): `.q(gpio_o[3:0])`,
+     or `hash_o[1]` for one bit, also inside a concatenation: `.q({gpio_o[7:4], low})`.
+  2. Opposite bit orders between a top slice and an instance port are refused (D23 item 2).
+  3. Range: D23 item 3's rules. The top port's own bounds are worked out with the containing
+     component's parameters (D14).
+  4. Connections at the same bits of a top port are one net; at separate bits, separate nets;
+     bits that partly overlap are refused. A net that reaches two top slices, of two ports or of
+     one, is refused (D15 item 3).
+  5. D16 items 3 and 4, bit by bit: bits of a top output that no connection reaches are refused,
+     naming them; a slice of a top output that only instance inputs reach is refused; unreached
+     bits of a top input or `inout` are accepted.
+  6. Ties (D22) on a slice of a top output: a value becomes `assign gpio_o[15:8] = 8'h5a;`;
+     `open` leaves those bits undriven on purpose, and they count as reached. A value or
+     `default` on a slice of a top input or `inout` is refused, and so is `default` on a slice of
+     a top output (SCR 6.23). D22 item 6 applies by bits.
+- **Why:** 7.6.2 b (p.179) gives a top port's `partSelect` the same words as an instance port's,
+  and says nothing more: not the bit order, overlaps, unreached bits, ties, nor whose parameters
+  the range uses. Triglav drives `hash_o[4:0]` bit by bit from four instances; without slices it
+  would need a glue component that only concatenates. Verilator lints `.q(gpio_o[3:0])` clean.
+- **Considered:**
+  1. A wire per connection and an `assign` to the slice: needs a direction, so no `inout`.
+     Keeping the refusal: Triglav needs slices.
+  3. The range's bounds with the component's parameters: the standard does not grant them.
+  4. Accepting overlaps, with direction checks by bit.
+  5. Accepting unreached output bits, or driving them with 0.
+  6. Ties on whole top ports only: a top output with spare bits could not be tied.
+- **Revisit if:** a real input has a pass-through between top slices.
+
+## D25. Defaults for a logical port that one end maps
+*2026-11-30 · active · supersedes D19 item 1*
+
+- **Decision:** a logical port that only one end of an interconnection maps makes no net. Its
+  physical port is handled by direction:
+  1. An input gets the logical port's default value from the abstraction definition, sized to
+     the port and written in the port connection like a tie (D22 items 1 and 2):
+     `.m0_pslverr_i(1'b0)`.
+  2. An output or `inout` is written open (D21).
+  3. An input whose logical port has no default is an open input (D21): an ad hoc connection may
+     reach it, a tie for instance; otherwise it is refused.
+  4. An input with a default that an ad hoc connection also reaches is refused, naming both.
+  5. When the abstraction definition sets `match` on the logical port, it is refused in any
+     direction (SCR 6.33).
+  6. The default follows D22 item 7's value rules, worked out with the abstraction definition's
+     own parameters. An `abstractionRef` that sets their values (`configurableElementValues`)
+     is refused.
+
+  `logicalTieOff` stays refused (D20 item 4).
+- **Why:** 7.5.5 Rule A (p.177): a pin mapped on one side "will be connected to" the default
+  value of its logical port; Table C.2 agrees. It says nothing about a port with no default, nor
+  about directions, and a constant on an output would fight it (D22 item 3). Rule B: ad hoc
+  connections are made "in addition", so a default and an ad hoc connection would give one pin
+  two sources. 5.4.2 and SCR 6.33: with `match`, a port mapped on one side "shall" be mapped on
+  the other, and xactflow 0.4.1 does not check it. E.3.7: the default sees only its own
+  document's parameters. `logicalTieOff` (6.7.3.2 c, p.74) has one sentence, which says neither
+  which side is tied nor how it is sized, and its type contradicts itself (the text says a
+  positive integer, the figure a bit vector). No input at hand uses either; Triglav does not.
+- **Considered:** `logicalTieOff` as well; neither. A net and an `assign` for the default.
+  Refusing an output, or a constant on every direction. Refusing an input with no default, as
+  D19 item 1 did: an abstraction definition is often a standard bus file the designer cannot
+  edit. Letting the ad hoc connection win. Ignoring `match`. Cutting the default to the width.
+  Applying the `abstractionRef`'s values.
+- **Revisit if:** a real input uses `logicalTieOff`, or sets abstraction parameters from an
+  `abstractionRef`.
+
+## D26. Ranges in bus port maps
+*2026-11-30 · active · supersedes D18 item 2's width, D19 items 2 and 5, D20 item 4's
+`logicalRange`, `partSelect` and repeated maps*
+
+- **Decision:** port maps may take part of a logical port, and part of a physical port.
+  1. Net: one per logical port both ends map, named as in D18, numbered like the logical port and
+     covering every logical bit either end maps: `wire [31:0] apb_mspu_csr_PADDR;`. Each port
+     map connects its physical bits to the net's slice of the logical bits it carries, written as
+     the whole net, `net[b]` or `net[l:r]`: `.s_apb_paddr_i(apb_mspu_csr_PADDR[5:0])`. A port
+     map with no logical range carries `[W-1:0]` for its W physical bits, so two ends of
+     different widths are accepted.
+  2. Logical bits that only one end maps: an output's or `inout`'s are driven and not read; an
+     input's are refused, naming the bits.
+  3. A physical port reached in parts, by several port maps or by bus and ad hoc connections, is
+     a concatenation from its left bit (D23 item 1):
+     `.host_req_i({obi_host3_REQ, obi_host2_REQ, obi_host1_REQ, obi_host0_REQ})`. Unreached bits
+     as in D23 item 5. Bus and ad hoc pieces may share a port at separate bits; the same bits on
+     both, or on two bus nets, are refused (D19 item 5, by bits).
+  4. Ranges sit in the component, so they are worked out with the instance's parameters, as port
+     widths are (D12). A `partSelect` follows D23 item 3. A logical range must be whole numbers
+     of 0 or more, as many bits as its physical side (SCR 6.18). A bus interface may map a
+     logical port several times at separate logical bits (SCR 6.20), and a physical port at
+     separate bits; overlaps are refused. Whether a logical range lies inside the abstraction
+     definition's width (SCR 6.19) is not checked.
+  5. Bit order follows the standard: ascending and descending physical ports are both accepted,
+     so D19 item 2's refusal goes for bus nets. A `partSelect` must run like its port, and a
+     logical range must run down.
+
+  Two inputs or two outputs on the same logical bits stay refused (D19 item 3, by bits).
+- **Why:** 6.5.5.2 (p.68): "Like logical bit numbers from each interface are connected". 6.5.5.1
+  b and B.1.7: within a port map, the logical left bit meets the physical left bit, down to the
+  right ones, which is how SystemVerilog connects a port, so `net[logical bits]` pairs the bits
+  as the standard says. B.1.7 b: with no logical range, `[abs(physical.left - physical.right):0]`.
+  6.7.3.2: one physical port may be mapped by several port maps. SCR 6.17 to 6.20 and 6.34 are
+  stubs in xactflow 0.4.1. The standard does not say what bits only one end maps connect to;
+  14.2 (p.226) treats unconnected address bits as not reachable. SCR 6.19 cannot change the RTL,
+  as bits meet by number at both ends: checking it would validate the XML (D19 item 2's reason).
+  Triglav uses 169 `partSelect`s and 7 logical ranges: its interconnects pack one bus per slice
+  of a wide port, and its APB targets map only the low address bits.
+- **Considered:**
+  1. A net of only the bits both ends map, with unused wires for the rest.
+  2. Default bits for an input: Rule A is stated per port. Refusing an output's extra bits:
+     refuses Triglav's 7 narrow targets.
+  3. D19 item 5 for whole ports: a spare input slot could not be tied.
+  4. Checking SCR 6.19.
+  5. Refusing opposite bit orders, as D23 item 2 does: refuses connections the standard defines.
+- **Revisit if:** bus and ad hoc nets merge (step 9: Triglav's `instr_addr_top` and `hash4` tap
+  bus outputs ad hoc), or a real input uses an ascending logical range.
+
+## D27. Port maps that connect nothing are left out
+*2026-11-30 · active · supersedes D20 item 3's `excludePorts` and item 4's `isInformative`*
+
+- **Decision:** at each end of an interconnection, these port maps are left out, and everything
+  else runs as if they were not there:
+  1. an informative one (`isInformative` true);
+  2. every port map of a physical port that the end's `excludePorts` names.
+
+  A logical port they leave out is then mapped by the other end only (D25). Left-out port maps
+  are not checked, as they connect nothing. An `excludePort` that no port map of the interface
+  uses is refused.
+- **Why:** 6.7.3.2 d (p.74): an informative port map is "used only for information purposes. No
+  connections will be made to the referenced physical port"; Annex I (p.713) maps a clock this
+  way. 7.4.2 (p.175): excluded ports "are treated as if they are not defined in the portMap of
+  the referenced interface", and their names "need to exist in a portMap". `excludePorts` names
+  physical ports, not logical ones. The standard does not say what either means for the other
+  end; leaving the port map out lets D25 answer it.
+- **Considered:** `isInformative` only, which has the clearest text; neither.
+- **Revisit if:** the IEEE 1685 working group says how an informative or excluded port counts
+  for the other end.

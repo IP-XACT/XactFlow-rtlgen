@@ -616,7 +616,7 @@ def _ad_hoc_nets(linked):
 		if len({width for where, bounds, width in shapes}) > 1:
 			raise ValueError(
 				f"{label} joins ports of different widths ({listed}): "
-				"part selects are not supported yet"
+				"take the bits that meet with a partSelect"
 			)
 		if len({bounds[0] > bounds[1] for where, bounds, width in shapes if width > 1}) > 1:
 			raise ValueError(
@@ -913,7 +913,8 @@ def _port_map_pieces(interconnection, end):
 	7g). They are in the component, so they are worked out with the instance's parameters, as
 	port widths are (decision 4, D12): the partSelect as in step 7d (_part_select_bits), the
 	logical range in _logical_bits. Logical bits mapped twice are refused (SCR 6.20); physical
-	bits mapped twice are refused in _add_bus_piece."""
+	bits mapped twice are refused in _add_bus_piece. Informative and excluded port maps are left
+	out (_wired_port_maps, step 7h)."""
 	instance = end.instance.instance_name
 	where = (
 		f"bus interface '{end.bus_interface.name}' of instance '{instance}' in interconnection "
@@ -923,7 +924,7 @@ def _port_map_pieces(interconnection, end):
 	owner = f"instance '{instance}'"
 	ports = {port.name: port for port in end.instance.component.model.ports}
 	pieces = {}
-	for port_map in end.bus_interface.abstraction_types[0].port_maps:
+	for port_map in _wired_port_maps(end):
 		logical = port_map.logical_port
 		port = ports[port_map.physical_port]
 		maps = f"{where} maps logical port '{logical}'"
@@ -1156,24 +1157,39 @@ def _check_interconnection(interconnection):
 			raise ValueError(
 				f"{where} has {count} abstractionTypes: only one is supported yet"
 			)
-		if end.source.exclude_ports:
-			excluded = ", ".join(port.value for port in end.source.exclude_ports)
-			raise ValueError(
-				f"{where} excludes logical ports {excluded}: excludePorts is not supported yet"
-			)
+		port_maps = end.bus_interface.abstraction_types[0].port_maps
+		mapped = {port_map.physical_port for port_map in port_maps}
+		for excluded in end.source.exclude_ports:
+			if excluded.value not in mapped:
+				raise ValueError(
+					f"{where} excludes port '{excluded.value}', which no port map of it uses: an "
+					"excluded port must be in one (IEEE 1685-2022 7.4.2)"
+				)
 		_check_port_maps(where, end)
+
+
+def _wired_port_maps(end):
+	"""The port maps of an interconnection's end that take part in its connections (step 7h): all
+	but an informative one, which makes no connection to its physical port (IEEE 1685-2022
+	6.7.3.2 d), and those of a physical port the end excludes, which are treated as if they were
+	not in the port maps (7.4.2). A logical port they leave out counts as mapped by the other end
+	only (step 7f)."""
+	excluded = {port.value for port in end.source.exclude_ports}
+	return [
+		port_map for port_map in end.bus_interface.abstraction_types[0].port_maps
+		if not port_map.is_informative and port_map.physical_port not in excluded
+	]
 
 
 def _check_port_maps(where, end):
 	"""Refuse a port map of an interconnection's end that rtlgen can't wire yet (D20 item 4).
-	Ranges, partSelects and repeated maps are checked in _port_map_pieces (step 7g)."""
+	Ranges, partSelects and repeated maps are checked in _port_map_pieces (step 7g). Informative
+	and excluded port maps are left out, as they connect nothing (_wired_port_maps, step 7h)."""
 	ports = {port.name: port for port in end.instance.component.model.ports}
-	for port_map in end.bus_interface.abstraction_types[0].port_maps:
+	for port_map in _wired_port_maps(end):
 		logical = port_map.logical_port
 		physical = port_map.physical_port
 		maps = f"{where} maps logical port '{logical}'"
-		if port_map.is_informative:
-			raise ValueError(f"{maps} for information only (isInformative): not supported yet")
 		if port_map.logical_tie_off is not None:
 			raise ValueError(
 				f"{maps} to a constant (logicalTieOff): tie-offs are not supported yet"
