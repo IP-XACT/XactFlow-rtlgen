@@ -23,8 +23,17 @@ pip install -e .
 xactflow rtl <design.xml> --lib <dir> [--lib <dir> ...] --output <dir>
 ```
 
-It writes `<module>.sv` into the output folder. It refuses, with a message, anything it does
-not handle yet (see `docs/decisions.md`):
+It writes `<module>.sv` into the output folder. It can also take a design straight from an
+importer, with no XML file in between:
+
+```bash
+xactflow archidesc design.py --lib <dir> [--lib <dir> ...] --then rtl --output <dir>
+```
+
+Since XactFlow 0.5.0 this also writes the importer's IP-XACT XML into the same folder; add
+`--no-xml` to get `<module>.sv` only.
+
+rtlgen refuses, with a message, anything it does not handle yet (see `docs/decisions.md`):
 
 - options, design configurations, a design that does not link, a module name it cannot find;
 - a hierarchical or virtual subcomponent, one in a language other than SystemVerilog, an
@@ -65,21 +74,21 @@ The example has no licence file, so nothing from it, nor generated from it, goes
 repository: the generated files live in `build/`, which git ignores.
 
 ```bash
-pip install -e . pytest xactflow-archidesc==0.3.1 xactflow-design==0.2.1 xactflow-component==0.2.1
+pip install -e . pytest xactflow-archidesc==0.4.0
 git clone https://github.com/mtravaillard/example_XactFlow.git ../example_XactFlow
 export RTLGEN_EXAMPLE=$(realpath ../example_XactFlow)
 
 # The design and the component holding it, into build/soc_a. Rerun when the example changes.
 OUT=$PWD/build/soc_a
 cd "$RTLGEN_EXAMPLE/xml_to_design"
-xactflow archidesc design.py --then design    --output "$OUT"
-xactflow archidesc design.py --then component --output "$OUT"
+xactflow archidesc design.py --output "$OUT"
 cd -
 
 pytest -q
 ```
 
-archidesc 0.3.0 writes a component that D1 refuses, so use 0.3.1.
+archidesc 0.4.0 needs XactFlow 0.5.0, and brings the `component` and `design` exporters that
+write the two files. Before 0.3.1, archidesc wrote a component that D1 refuses.
 
 ## Licence
 
