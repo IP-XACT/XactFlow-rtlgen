@@ -263,12 +263,6 @@ def test_phantom_top_port_reference_is_refused(linked):  # decision 10
 		_ad_hoc_nets(linked)
 
 
-def test_part_select_on_a_top_port_is_refused(linked):  # decision 11
-	_external(linked, TX).source.part_select = ipxact.PartSelect()
-	with pytest.raises(ValueError, match="top port 'uart_tx_o' through a partSelect"):
-		_ad_hoc_nets(linked)
-
-
 def test_sub_port_reference_on_a_top_port_is_refused(linked):  # decision 11
 	_external(linked, TX).source.sub_port_refs = [ipxact.SubPortReference(sub_port_ref="x")]
 	with pytest.raises(ValueError, match="top port 'uart_tx_o' through a subPortReference"):

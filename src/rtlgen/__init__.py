@@ -183,22 +183,10 @@ def _port_expression(instance, port, pieces, unused, taken):
 	if None in pieces:
 		return pieces[None]
 	name = instance.instance_name
-	left, right = _port_range(port, _resolver(instance), f"instance '{name}'")
-	step = -1 if left > right else 1
-	order = list(range(left, right + step, step))
-	owner = {}
-	for bits in pieces:
-		for bit in range(bits[0], bits[1] + step, step):
-			owner[bit] = bits
+	bounds = _port_range(port, _resolver(instance), f"instance '{name}'")
 	parts = []
-	index = 0
-	while index < len(order):
-		bits = owner.get(order[index])
-		if bits is None:  # bits that no connection reaches
-			end = index
-			while end + 1 < len(order) and order[end + 1] not in owner:
-				end += 1
-			bits = (order[index], order[end])
+	for bits, reached in _runs(bounds, pieces):
+		if not reached:
 			if port.wire.direction is ipxact.Direction.IN:
 				raise ValueError(
 					f"{_port_text(name, port.name, bits)}, an input, are reached by no connection, "
@@ -210,8 +198,34 @@ def _port_expression(instance, port, pieces, unused, taken):
 			parts.append(_unused_wire(name, port.name, bits, unused, taken))
 		else:
 			parts.append(pieces[bits])
-		index += abs(bits[0] - bits[1]) + 1
 	return "{" + ", ".join(parts) + "}"
+
+
+def _runs(bounds, selections):
+	"""The bits of a port with bounds (left, right), from its left bit down, as runs (bits,
+	reached): each (left, right) in selections, which must not overlap, with reached True, and
+	each run of bits between them that none covers, with reached False."""
+	left, right = bounds
+	step = -1 if left > right else 1
+	order = list(range(left, right + step, step))
+	owner = {}
+	for bits in selections:
+		for bit in range(bits[0], bits[1] + step, step):
+			owner[bit] = bits
+	runs = []
+	index = 0
+	while index < len(order):
+		bits = owner.get(order[index])
+		if bits is None:
+			end = index
+			while end + 1 < len(order) and order[end + 1] not in owner:
+				end += 1
+			runs.append(((order[index], order[end]), False))
+			index = end + 1
+		else:
+			runs.append((bits, True))
+			index += abs(bits[0] - bits[1]) + 1
+	return runs
 
 
 def _unused_wire(instance, port, bits, unused, taken):
@@ -230,10 +244,20 @@ def _unused_wire(instance, port, bits, unused, taken):
 
 
 def _port_text(instance, port, bits):
-	""""port '<port>' of instance '<instance>'", led by "bits [<left>:<right>] of " for part of
-	it."""
-	text = f"port '{port}' of instance '{instance}'"
+	""""port '<port>' of instance '<instance>'", or "top port '<port>'" for instance None, led by
+	"bits [<left>:<right>] of " for part of it."""
+	text = f"top port '{port}'" if instance is None else f"port '{port}' of instance '{instance}'"
 	return text if bits is None else f"bits [{bits[0]}:{bits[1]}] of {text}"
+
+
+def _top_slice(port, bits):
+	"""How a top port, or the bits of it a connection selects, is written in the module: '<port>',
+	'<port>[<left>:<right>]', or '<port>[<bit>]' for one bit (step 7e decision 1)."""
+	if bits is None:
+		return port
+	if bits[0] == bits[1]:
+		return f"{port}[{bits[0]}]"
+	return f"{port}[{bits[0]}:{bits[1]}]"
 
 
 def _open_port(instance, port):
@@ -293,31 +317,41 @@ def _ad_hoc_references(linked, name):
 def _ad_hoc_keys(linked, name):
 	"""The ports an ad hoc connection touches, as keys: (instance name, port name, bits) for an
 	instance's port, where bits is None for the whole port or the (left, right) the connection
-	selects (_selection), and (None, port name, None) for a top port."""
+	selects (_selection), and (None, port name, bits) for a top port."""
 	keys = []
 	for reference in _ad_hoc_references(linked, name):
 		_check_reference(name, reference)
 		bits = _selection(linked, name, reference)
 		keys.append((reference.instance.instance_name, reference.port.name, bits))
 	for external in linked.ad_hoc_external_ports.get(name, []):
-		keys.append((None, external.port.name, None))
+		_check_external(name, external)
+		keys.append((None, external.port.name, _selection(linked, name, external)))
 	return keys
 
 
 def _selection(linked, connection, reference):
 	"""The bits of its port that a port reference of an ad hoc connection selects (step 7d
-	decision 3): None for the whole port, or (left, right) in the port's numbering. The range is
-	in the design, so its bounds are worked out with the design's parameters (IEEE 1685-2022
-	E.3.7). They must be whole numbers inside the port's bounds, running the same way as them
-	(decision 2), or one bit. A range that covers the whole port is the whole port. Indices, a
-	partSelect with no range and one on a port with no vector are refused."""
+	decision 3, and step 7e decision 3 for a top port): None for the whole port, or (left, right)
+	in the port's numbering. The range is in the design, so its bounds are worked out with the
+	design's parameters (IEEE 1685-2022 E.3.7), and the port's own with its instance's, or with
+	the containing component's for a top port (D14). They must be whole numbers inside the
+	port's bounds, running the same way as them (decision 2), or one bit. A range that covers the
+	whole port is the whole port. Indices, a partSelect with no range and one on a port with no
+	vector are refused."""
 	part_select = reference.source.part_select
 	if part_select is None:
 		return None
-	instance = reference.instance.instance_name
+	if isinstance(reference, xactflow.ResolvedExternalPortReference):
+		instance = None
+		resolve = xactflow.parameter_resolver(linked.component.parameters)
+		owner = f"component {linked.component.vlnv}"
+	else:
+		instance = reference.instance.instance_name
+		resolve = _resolver(reference.instance)
+		owner = f"instance '{instance}'"
 	where = (
-		f"ad hoc connection '{connection}' takes part of port '{reference.port.name}' of "
-		f"instance '{instance}'"
+		f"ad hoc connection '{connection}' takes part of "
+		f"{_port_text(instance, reference.port.name, None)}"
 	)
 	if part_select.indices:
 		raise ValueError(
@@ -326,7 +360,7 @@ def _selection(linked, connection, reference):
 		)
 	if part_select.range is None:
 		raise ValueError(f"{where}, but its partSelect has no range")
-	bounds = _port_range(reference.port, _resolver(reference.instance), f"instance '{instance}'")
+	bounds = _port_range(reference.port, resolve, owner)
 	if bounds is None:
 		raise ValueError(f"{where}, but the port is one bit with no range to select from")
 	resolve = xactflow.parameter_resolver(linked.design.parameters)
@@ -413,10 +447,7 @@ def _check_tied_ports(linked):
 			owner = owners.get(key)
 			if owner is not None and owner != name:
 				instance, port, bits = key
-				if instance is None:
-					where = f"top port '{port}'"
-				else:
-					where = _port_text(instance, port, bits)
+				where = _port_text(instance, port, bits)
 				verb = "is" if bits is None else "are"
 				raise ValueError(
 					f"{where} {verb} tied by ad hoc connection '{owner}' and {verb} also in ad hoc "
@@ -425,15 +456,14 @@ def _check_tied_ports(linked):
 
 
 def _check_overlaps(linked):
-	"""Refuse ad hoc connections that reach one instance port at bits that partly overlap (step
-	7d decision 4): connections at the same bits are one net (_ad_hoc_groups), and ones at
-	separate bits are joined at the port (_port_expression), but the standard does not say what
+	"""Refuse ad hoc connections that reach one port, an instance's or a top port (step 7e
+	decision 4), at bits that partly overlap (step 7d decision 4): connections at the same bits
+	are one net (_ad_hoc_groups), and ones at separate bits are joined at an instance port
+	(_port_expression) or are separate slices of a top port, but the standard does not say what
 	a partial overlap means. A port connected whole overlaps every part of it."""
 	reached = {}
 	for name in _ad_hoc_names(linked):
 		for instance, port, bits in _ad_hoc_keys(linked, name):
-			if instance is None:
-				continue
 			ranges = reached.setdefault((instance, port), {})
 			for other, first in ranges.items():
 				if other == bits:
@@ -445,7 +475,7 @@ def _check_overlaps(linked):
 						else f"ad hoc connections '{first}' and '{name}' reach"
 					)
 					raise ValueError(
-						f"{who} port '{port}' of instance '{instance}' at bits that partly overlap "
+						f"{who} {_port_text(instance, port, None)} at bits that partly overlap "
 						f"({_range_text(other)} and {_range_text(bits)}): only the same bits or "
 						"separate ones are supported"
 					)
@@ -462,13 +492,14 @@ def _ad_hoc_nets(linked):
 	in design order, and instance name -> {port name -> {bits -> net name}}, with bits None for
 	the whole port (_selection). Connections that share a port at the same bits are one net
 	(_ad_hoc_groups), and bits that partly overlap are refused (_check_overlaps); a port listed
-	twice is written once. A net that reaches a top port is that port: it takes the port's name
-	and is not declared, as the module header declares it. A net that reaches two top ports is
-	refused. Any other net is named after its first connection in design order. The instance
-	ports on a net must have the same width and bit order. Any mix of directions is accepted
-	(the nets are wires). A tied connection makes no net (_ties), and a port it ties may be in
-	no other connection (_check_tied_ports). What rtlgen can't write yet is refused in
-	_check_reference and _check_external."""
+	twice is written once. A net that reaches a top port is that port, or the slice of it the
+	connection selects (step 7e decision 1, _top_slice): it is not declared, as the module header
+	declares the port. A net that reaches two top ports, or two slices, is refused. Any other net
+	is named after its first connection in design order. The ports on a net must have the same
+	width and bit order. Any mix of directions is accepted (the nets are wires). Every bit of a
+	top output must be reached (step 7e decision 5). A tied connection makes no net (_ties), and
+	a port it ties may be in no other connection (_check_tied_ports). What rtlgen can't write
+	yet is refused in _check_reference and _check_external."""
 	nets = []
 	ports = {}
 	sources = {}
@@ -487,22 +518,24 @@ def _ad_hoc_nets(linked):
 		port.name for port in model.ports
 		if port.wire is None or port.wire.direction is not ipxact.Direction.PHANTOM
 	}
-	reached = set()
+	reached = {}  # top port name -> [bits of it that a connection reaches]
 	for group in _ad_hoc_groups(linked):
-		top_ports = []
+		top_ports = {}  # (top port name, bits) -> the port
 		for member in group:
 			for external in linked.ad_hoc_external_ports.get(member, []):
-				if external.port.name not in top_ports:
-					top_ports.append(external.port.name)
-		reached.update(top_ports)
+				bits = _selection(linked, member, external)
+				top_ports.setdefault((external.port.name, bits), external.port)
+		for port_name, bits in top_ports:
+			reached.setdefault(port_name, []).append(bits)
 		if len(top_ports) > 1:
 			raise ValueError(
 				"the net of ad hoc connection(s) " + ", ".join(f"'{m}'" for m in group)
-				+ " joins top ports " + ", ".join(f"'{p}'" for p in top_ports)
+				+ " joins top ports " + ", ".join(f"'{_top_slice(*key)}'" for key in top_ports)
 				+ ": a net between top ports is not supported yet"
 			)
 		if top_ports:
-			name = top_ports[0]
+			(_, top_bits), top_port = next(iter(top_ports.items()))
+			name = _top_slice(top_port.name, top_bits)
 		else:
 			name = group[0]
 			_check_name(name, f"ad hoc connection name '{name}' in design {linked.vlnv}")
@@ -539,12 +572,9 @@ def _ad_hoc_nets(linked):
 				width = abs(left - right) + 1
 			shapes.append((f"{reference.instance.instance_name}.{reference.port.name}", bounds, width))
 		if top_ports:
-			top_port = next(
-				external.port
-				for member in group
-				for external in linked.ad_hoc_external_ports.get(member, [])
+			bounds = top_bits if top_bits is not None else _port_range(
+				top_port, top_resolve, f"component {linked.component.vlnv}"
 			)
-			bounds = _port_range(top_port, top_resolve, f"component {linked.component.vlnv}")
 			if bounds is None:
 				width = 1
 			else:
@@ -587,12 +617,12 @@ def _ad_hoc_nets(linked):
 			]
 			if top_port.wire.direction is ipxact.Direction.IN and drivers:
 				raise ValueError(
-					f"{label} drives top input '{top_port.name}' from instance output(s) "
+					f"{label} drives top input '{name}' from instance output(s) "
 					f"{', '.join(drivers)}: the input is driven from outside the module"
 				)
 			if top_port.wire.direction is ipxact.Direction.OUT and not (drivers or inouts):
 				raise ValueError(
-					f"{label} reaches top output '{top_port.name}', but no output or inout "
+					f"{label} reaches top output '{name}', but no output or inout "
 					"drives it: drive it, or tie it with a tiedValue in a connection of its own"
 				)
 		if not top_ports:
@@ -602,27 +632,40 @@ def _ad_hoc_nets(linked):
 			instance_ports.setdefault(reference.port.name, {})[bits] = name
 	for member in _tied_connections(linked):  # tied to a value, or left open on purpose (step 7c)
 		for external in linked.ad_hoc_external_ports.get(member, []):
-			reached.add(external.port.name)
+			reached.setdefault(external.port.name, []).append(_selection(linked, member, external))
 	for port in model.ports:
-		if port.wire and port.wire.direction is ipxact.Direction.OUT and port.name not in reached:
+		if not port.wire or port.wire.direction is not ipxact.Direction.OUT:
+			continue
+		where = f"top output '{port.name}' of component {linked.component.vlnv}"
+		selections = reached.get(port.name)
+		if not selections:
 			raise ValueError(
-				f"top output '{port.name}' of component {linked.component.vlnv} is not reached "
-				"by any connection, so nothing drives it: connect it, or tie it with an ad hoc "
-				"connection's tiedValue (a value or 'open')"
+				f"{where} is not reached by any connection, so nothing drives it: connect it, or "
+				"tie it with an ad hoc connection's tiedValue (a value or 'open')"
+			)
+		if None in selections:
+			continue
+		bounds = _port_range(port, top_resolve, f"component {linked.component.vlnv}")
+		missing = [bits for bits, covered in _runs(bounds, selections) if not covered]
+		if missing:  # step 7e decision 5
+			raise ValueError(
+				f"{where}: bits {', '.join(_range_text(bits) for bits in missing)} are not "
+				"reached by any connection, so nothing drives them: connect them, or tie them "
+				"with an ad hoc connection's tiedValue (a value or 'open')"
 			)
 	return nets, ports
 
 
 def _ties(linked):
-	"""The ports that the tied ad hoc connections tie (steps 7c, 7d), in design order: instance
-	name -> {port name -> {bits -> what they are connected to}}, with bits None for the whole
-	port (_selection) and None for bits of a port tied 'open' (an unused wire, step 7d decision
-	6), and top output -> constant for each assign to write. A value or 'default' ties an
-	instance input to a sized constant (_tie_constant), or drives a top output through an
-	assign; a value on any other port is refused, as something else drives that port (decision
-	3). 'open' leaves any port open on purpose: an instance port is written as '.<port>()' and a
-	top port is left unconnected (decision 4). A tied port is in no other connection
-	(_check_tied_ports, _bus_nets)."""
+	"""The ports that the tied ad hoc connections tie (steps 7c, 7d, 7e), in design order:
+	instance name -> {port name -> {bits -> what they are connected to}}, with bits None for the
+	whole port (_selection) and None for bits of a port tied 'open' (an unused wire, step 7d
+	decision 6), and top output, or slice of one (_top_slice), -> constant for each assign to
+	write. A value or 'default' ties an instance input to a sized constant (_tie_constant), or
+	drives a top output, or the bits of it selected, through an assign; a value on any other port
+	is refused, as something else drives that port (decision 3). 'open' leaves any port open on
+	purpose: an instance port is written as '.<port>()' and a top port is left unconnected
+	(decision 4). A tied port is in no other connection (_check_tied_ports, _bus_nets)."""
 	ports = {}
 	assigns = {}
 	top_resolve = xactflow.parameter_resolver(linked.component.parameters)
@@ -653,9 +696,10 @@ def _ties(linked):
 			ports.setdefault(instance, {}).setdefault(reference.port.name, {})[bits] = constant
 		for external in linked.ad_hoc_external_ports.get(name, []):
 			_check_external(name, external)
+			bits = _selection(linked, name, external)
 			if is_open:
 				continue
-			where = f"top port '{external.port.name}'"
+			where = _port_text(None, external.port.name, bits)
 			direction = external.port.wire.direction
 			if direction is not ipxact.Direction.OUT:
 				kind = "an input" if direction is ipxact.Direction.IN else "an inout"
@@ -664,8 +708,8 @@ def _ties(linked):
 					"output can be tied to one, as a top input or inout is driven from outside "
 					"the module"
 				)
-			assigns[external.port.name] = _tie_constant(
-				linked, connection, external.port, None, top_resolve,
+			assigns[_top_slice(external.port.name, bits)] = _tie_constant(
+				linked, connection, external.port, bits, top_resolve,
 				f"component {linked.component.vlnv}", where,
 			)
 	return ports, assigns
@@ -683,13 +727,13 @@ def _tie_constant(linked, connection, port, bits, resolve, owner, where):
 	width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
 	ties = f"ad hoc connection '{connection.name}' ties {where} ({width} bit{'s' * (width > 1)})"
 	text = connection.tied_value.value.strip()
-	if text == "default" and bits is not None:
-		raise ValueError(
-			f"{ties} to its default value ('default'): the default value of part of a port is not "
-			"supported yet"
-		)
 	if text == "default":
-		text = _default_value(port, ties)
+		text = _default_value(port, ties)  # refuses an output first: it has none (SCR 6.23)
+		if bits is not None:
+			raise ValueError(
+				f"{ties} to its default value ('default'): the default value of part of a port is "
+				"not supported yet"
+			)
 		ties += f" to its default value {text}"
 	else:
 		ties += f" to {text}"
@@ -1008,7 +1052,8 @@ def _check_reference(connection, reference):
 
 
 def _check_external(connection, external):
-	"""Refuse a top-port reference that rtlgen can't write yet (decisions 10 and 11)."""
+	"""Refuse a top-port reference that rtlgen can't write yet (decisions 10 and 11). A
+	partSelect is checked in _selection (step 7e)."""
 	where = f"ad hoc connection '{connection}' connects top port '{external.port.name}'"
 	if external.port.wire is None:
 		raise ValueError(
@@ -1017,10 +1062,6 @@ def _check_external(connection, external):
 		)
 	if external.port.wire.direction is ipxact.Direction.PHANTOM:
 		raise ValueError(f"{where}, which is phantom: it is not in the module")
-	if external.source.part_select is not None:
-		raise ValueError(
-			f"{where} through a partSelect: part selects are not supported yet"
-		)
 	if external.source.sub_port_refs:
 		raise ValueError(
 			f"{where} through a subPortReference: sub-ports of structured ports are not "

@@ -306,6 +306,9 @@ def test_open_tie_on_part_of_an_input_gets_an_unused_wire(linked):
 
 def test_default_tie_on_part_of_a_port_is_refused(linked):
 	_split(linked)
+	_port(linked, "cpu", "irq_i").wire.drivers = [
+		ipxact.Driver(default_value=ipxact.Expression(value="0"))
+	]
 	_tie(linked, DEBUG, "default", "irq_i")
 	with pytest.raises(ValueError, match="the default value of part of a port is not supported"):
 		_instance_lines(linked)
