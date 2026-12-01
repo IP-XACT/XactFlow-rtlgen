@@ -51,30 +51,90 @@ class RtlExporter(xactflow.Exporter):
 		if errors:
 			raise ValueError("the design does not link: " + "; ".join(d.message for d in errors))
 
-		module_name = _module_name(linked)
-		port_lines = _top_port_lines(linked)
-		instances = _instance_lines(linked)
-		nets, _ = _ad_hoc_nets(linked)
-		_, unused = _port_connections(linked)
-		groups, _ = _bus_nets(linked)
-		net_lines = "".join(_wire_line(net, width) for net, width in nets + unused)
-		for name, bus in groups:
-			net_lines += f"\n  // {name}\n" + "".join(_wire_line(net, width) for net, width in bus)
-		if net_lines:
-			net_lines += "\n"
-		assign_lines = _assign_lines(linked)
-		if port_lines:
-			header = f"module {module_name} (\n" + ",\n".join(port_lines) + "\n);\n"
-		else:
-			header = f"module {module_name};\n"
-
+		modules = _modules(linked)
 		output_dir = Path(output_dir)
 		output_dir.mkdir(parents=True, exist_ok=True)
-		text = (
-			f"{_MARKER} from {linked.vlnv}. Do not edit.\n"
-			f"{header}{net_lines}{assign_lines}{instances}endmodule\n"
-		)
-		_write(output_dir / f"{module_name}.sv", text)
+		for module_name, text in modules:  # D2 for every file before any is written
+			_check_ours(output_dir / f"{module_name}.sv")
+		for module_name, text in modules:
+			_write(output_dir / f"{module_name}.sv", text)
+
+
+def _modules(linked):
+	"""The modules to write for a linked design (step 8b): its own, then one for each
+	hierarchical component below it, depth first in design order, each generated once however
+	often it is instantiated, as [(module name, text)]. Refused, naming both sides: two
+	components that give one module name, and a generated module named like a leaf module
+	instantiated anywhere in the hierarchy; and a hierarchy that loops back to a component above
+	(SCR 1.42), naming the chain of instances. Every refusal of a level refuses the whole export,
+	so nothing is written."""
+	modules = {}  # module name -> (component VLNV, text)
+	leaves = {}  # leaf module name -> where it is instantiated
+
+	def visit(linked, chain):
+		module_name = _module_name(linked)
+		owner = linked.component.vlnv
+		if module_name in modules:
+			if modules[module_name][0] != owner:
+				raise ValueError(
+					f"components {modules[module_name][0]} and {owner} both give module "
+					f"'{module_name}': one file per module can't hold both"
+				)
+			return
+		subs = []
+		for instance in linked.instances.values():
+			sub = _sub_design(linked, instance)
+			if sub is None:
+				leaf = _module_of(instance.component, _instance_instantiation(instance))
+				where = f"instance '{instance.instance_name}' in design {linked.vlnv}"
+				leaves.setdefault(leaf, where)
+				continue
+			below = chain + [(sub.component.vlnv, instance.instance_name)]
+			if sub.component.vlnv in [vlnv for vlnv, name in chain]:
+				path = " -> ".join(
+					f"{vlnv}" if name is None else f"instance '{name}' of {vlnv}"
+					for vlnv, name in below
+				)
+				raise ValueError(
+					f"the design hierarchy loops back to a component above it ({path}): IEEE "
+					"1685-2022 SCR 1.42 forbids circular references"
+				)
+			subs.append((sub, below))
+		modules[module_name] = (owner, _module_text(linked, module_name))
+		for sub, below in subs:
+			visit(sub, below)
+
+	visit(linked, [(linked.component.vlnv, None)])
+	for leaf, where in leaves.items():
+		if leaf in modules:
+			raise ValueError(
+				f"module '{leaf}' is generated from component {modules[leaf][0]} and also "
+				f"instantiated as a leaf module by {where}: two modules would share the name"
+			)
+	return [(module_name, text) for module_name, (owner, text) in modules.items()]
+
+
+def _module_text(linked, module_name):
+	"""The text of the module generated for a linked design, named module_name (D1)."""
+	port_lines = _top_port_lines(linked)
+	instances = _instance_lines(linked)
+	nets, _ = _ad_hoc_nets(linked)
+	_, unused = _port_connections(linked)
+	groups, _ = _bus_nets(linked)
+	net_lines = "".join(_wire_line(net, width) for net, width in nets + unused)
+	for name, bus in groups:
+		net_lines += f"\n  // {name}\n" + "".join(_wire_line(net, width) for net, width in bus)
+	if net_lines:
+		net_lines += "\n"
+	assign_lines = _assign_lines(linked)
+	if port_lines:
+		header = f"module {module_name} (\n" + ",\n".join(port_lines) + "\n);\n"
+	else:
+		header = f"module {module_name};\n"
+	return (
+		f"{_MARKER} from {linked.vlnv}. Do not edit.\n"
+		f"{header}{net_lines}{assign_lines}{instances}endmodule\n"
+	)
 
 
 def _wire_line(net, width):
@@ -84,6 +144,12 @@ def _wire_line(net, width):
 
 def _write(path, text):
 	"""Write a generated file, refusing to overwrite a file rtlgen did not write (D2)."""
+	_check_ours(path)
+	path.write_text(text)
+
+
+def _check_ours(path):
+	"""Refuse a path that holds a file rtlgen did not write (D2)."""
 	if path.exists():
 		with path.open(errors="replace") as existing:
 			first_line = existing.readline()
@@ -92,7 +158,6 @@ def _write(path, text):
 				f"{path} exists and was not written by rtlgen (its first line is not "
 				f"'{_MARKER} ...'): not overwriting it"
 			)
-	path.write_text(text)
 
 
 def _check_name(name, what):
@@ -109,7 +174,8 @@ def _instance_lines(linked):
 	one per line in '#( ... )' and its ports one per line in '( ... )', in the component's port
 	order, when it has any (steps 2 to 4): a connected or tied port with what _port_connections
 	gives (a net, a constant, a concatenation for a port connected in parts), an open one as
-	'.<port>()' (step 7a, _open_port)."""
+	'.<port>()' (step 7a, _open_port). A hierarchical instance is written with the module of its
+	sub-design (_sub_design, step 8b), which has no parameters."""
 	connections, _ = _port_connections(linked)
 	lines = ""
 	for instance in linked.instances.values():
@@ -118,8 +184,14 @@ def _instance_lines(linked):
 			f"instance name '{instance.instance_name}' in design {linked.vlnv}",
 		)
 		_check_required_interfaces(linked, instance)
-		instantiation = _instance_instantiation(instance)
-		parameters = _module_parameter_lines(instance, instantiation)
+		sub = _sub_design(linked, instance)
+		if sub is None:
+			instantiation = _instance_instantiation(instance)
+			parameters = _module_parameter_lines(instance, instantiation)
+			module_name = _module_of(instance.component, instantiation)
+		else:
+			parameters = []
+			module_name = _module_name(sub)
 		connected = connections.get(instance.instance_name, {})
 		port_lines = []
 		for port in instance.component.model.ports:
@@ -127,7 +199,7 @@ def _instance_lines(linked):
 				port_lines.append(f"    .{port.name}({connected[port.name]})")
 			elif _open_port(instance, port):
 				port_lines.append(f"    .{port.name}()")
-		lines += f"  {_module_of(instance.component, instantiation)}"
+		lines += f"  {module_name}"
 		if parameters:
 			lines += " #(\n" + ",\n".join(parameters) + "\n  )"
 		lines += f" {instance.instance_name}"
@@ -1462,21 +1534,13 @@ def _top_port_lines(linked):
 
 
 def _instance_instantiation(instance):
-	"""The component instantiation an instance instantiates: the one its component's views
-	with a componentInstantiationRef lead to, which names the module (D4, _module_of)."""
+	"""The component instantiation a leaf instance instantiates: the one its component's views
+	with a componentInstantiationRef lead to, which names the module (D4, _module_of). A
+	hierarchical instance is _sub_design's (step 8b)."""
 	component = instance.component
 	model = component.model or ipxact.Model()
 	component_instantiations = {i.name: i for i in model.component_instantiations}
 	who = f"component {component.vlnv} (instance '{instance.instance_name}')"
-
-	# A view that instantiates a design makes the component hierarchical, which waits for
-	# step 8, whichever view would give the module name.
-	for view in model.views:
-		if view.design_instantiation_ref or view.design_configuration_instantiation_ref:
-			raise ValueError(
-				f"view '{view.name}' of {who} instantiates a design, so the component is "
-				"hierarchical: hierarchical components are not supported yet"
-			)
 
 	# View name -> component instantiation, for each view with a componentInstantiationRef. A
 	# view with none (documentation, say) is skipped.
@@ -1520,6 +1584,79 @@ def _instance_instantiation(instance):
 	module_name = _module_of(component, instantiation)
 	_check_name(module_name, f"module name '{module_name}' of {who}")
 	return instantiation
+
+
+def _sub_design(linked, instance):
+	"""For a hierarchical instance, its component's design linked against that component, so
+	that it can be generated as a module of its own (step 8b); None for a leaf instance. A
+	component is hierarchical when a view references a design (decision 2). Refused, naming the
+	views: a view that reaches its design only through a design configuration, views that
+	reference different designs, and a component that also has a view naming only an RTL
+	module, as choosing needs a design configuration. A view with a
+	designConfigurationInstantiationRef next to its designInstantiationRef uses the design.
+	Parameter values for the sub-design are refused (decision 3): on the instance and on the
+	design instantiation."""
+	component = instance.component
+	model = component.model or ipxact.Model()
+	who = f"component {component.vlnv} (instance '{instance.instance_name}')"
+	hierarchical = [
+		view for view in model.views
+		if view.design_instantiation_ref or view.design_configuration_instantiation_ref
+	]
+	if not hierarchical:
+		return None
+	design_instantiations = {i.name: i for i in model.design_instantiations}
+	designs = {}
+	for view in hierarchical:
+		where = f"view '{view.name}' of {who}"
+		if view.design_instantiation_ref is None:
+			raise ValueError(
+				f"{where} reaches its design only through a design configuration "
+				"(designConfigurationInstantiationRef): design configurations are not supported yet"
+			)
+		design_instantiation = design_instantiations.get(view.design_instantiation_ref)
+		if design_instantiation is None:
+			raise ValueError(
+				f"{where} refers to design instantiation '{view.design_instantiation_ref}', which "
+				"the component does not have"
+			)
+		if design_instantiation.design_ref.config_element_values:
+			raise ValueError(
+				f"design instantiation '{design_instantiation.name}' of {where} sets parameter "
+				"values of its design (configurableElementValues): parameters of a sub-design are "
+				"not supported yet"
+			)
+		designs[view.name] = design_instantiation.design_ref.vlnv
+	rtl = [
+		view.name for view in model.views
+		if view.component_instantiation_ref and view not in hierarchical
+	]
+	if rtl:
+		raise ValueError(
+			f"{who} has hierarchical view(s) {', '.join(repr(name) for name in designs)} and "
+			f"view(s) {', '.join(repr(name) for name in rtl)} naming only an RTL module: choosing "
+			"one needs a design configuration, which is not supported yet"
+		)
+	if len(set(designs.values())) > 1:
+		listed = ", ".join(f"view '{view}' gives {vlnv}" for view, vlnv in designs.items())
+		raise ValueError(f"the views of {who} reference different designs: {listed}")
+	if instance.source.component_ref.config_element_values:
+		raise ValueError(
+			f"instance '{instance.instance_name}' sets parameter values of its hierarchical "
+			f"component {component.vlnv} (configurableElementValues): parameters of a sub-design "
+			"are not supported yet"
+		)
+	vlnv = next(iter(designs.values()))
+	design = linked.library.get_design(vlnv)
+	if design is None:
+		raise ValueError(f"{who} instantiates design {vlnv}, which is not in the library")
+	sub = xactflow.link(design, linked.library, component=component)
+	errors = [d for d in sub.diagnostics if d.severity is xactflow.Severity.ERROR]
+	if errors:
+		raise ValueError(
+			f"design {vlnv} of {who} does not link: " + "; ".join(d.message for d in errors)
+		)
+	return sub
 
 
 def _component_instantiation(view, component_instantiations, where):

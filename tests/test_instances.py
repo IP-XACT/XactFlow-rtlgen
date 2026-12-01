@@ -2,6 +2,7 @@
 the linked example's CPU."""
 import copy
 import dataclasses
+import re
 
 import ipxact
 import pytest
@@ -55,17 +56,42 @@ def test_view_without_references_is_ignored(linked):  # item 1
 	assert _instance_instantiation(_cpu(linked)).module_name == "cpu"
 
 
-@pytest.mark.parametrize("field", ["design_instantiation_ref", "design_configuration_instantiation_ref"])
-def test_hierarchical_component_is_refused(linked, field):  # item 2
+# Step 8b decision 2: which views make a component hierarchical (test_hierarchy.py has the rest).
+
+def _design_instantiation(name="sub", design="soc_a.design"):
+	return ipxact.DesignInstantiation(
+		name=name, design_ref=ipxact.VLNVRef("example.org", "design", design, "1.0")
+	)
+
+
+@pytest.mark.parametrize(
+	"field, message",
+	[
+		("design_instantiation_ref", "refers to design instantiation 'sub', which the component"),
+		("design_configuration_instantiation_ref", "only through a design configuration"),
+	],
+)
+def test_hierarchical_view_rtlgen_cant_follow_is_refused(linked, field, message):
 	setattr(_model(linked).views[0], field, "sub")
-	with pytest.raises(ValueError, match="hierarchical components are not supported yet"):
-		_instance_instantiation(_cpu(linked)).module_name
+	with pytest.raises(ValueError, match=message):
+		_instance_lines(linked)
 
 
-def test_hierarchical_view_beside_an_rtl_view_is_refused(linked):  # item 2
+def test_hierarchical_view_beside_an_rtl_view_is_refused(linked):  # needs a design configuration
 	_model(linked).views.append(ipxact.View(name="hierarchical", design_instantiation_ref="sub"))
-	with pytest.raises(ValueError, match="view 'hierarchical' of .* hierarchical components"):
-		_instance_instantiation(_cpu(linked)).module_name
+	_model(linked).design_instantiations.append(_design_instantiation())
+	message = "has hierarchical view(s) 'hierarchical' and view(s) 'rtl_view' naming only an RTL"
+	with pytest.raises(ValueError, match=re.escape(message)):
+		_instance_lines(linked)
+
+
+def test_hierarchical_views_referencing_different_designs_are_refused(linked):
+	model = _model(linked)
+	model.views[0].design_instantiation_ref = "sub"
+	model.views.append(ipxact.View(name="other", design_instantiation_ref="other"))
+	model.design_instantiations += [_design_instantiation(), _design_instantiation("other", "x")]
+	with pytest.raises(ValueError, match="reference different designs: view 'rtl_view' gives"):
+		_instance_lines(linked)
 
 
 def test_view_referring_to_a_missing_instantiation_is_refused(linked):  # item 3
