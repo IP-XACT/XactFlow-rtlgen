@@ -127,7 +127,7 @@ def _instance_lines(linked):
 				port_lines.append(f"    .{port.name}({connected[port.name]})")
 			elif _open_port(instance, port):
 				port_lines.append(f"    .{port.name}()")
-		lines += f"  {instantiation.module_name}"
+		lines += f"  {_module_of(instance.component, instantiation)}"
 		if parameters:
 			lines += " #(\n" + ",\n".join(parameters) + "\n  )"
 		lines += f" {instance.instance_name}"
@@ -1362,8 +1362,10 @@ def _module_parameter_value(parameter, resolve, instance):
 
 
 def _module_name(linked):
-	"""The name of the module generated for a linked design, as D1 decides it. Refuses the
-	top's own parameters (D8)."""
+	"""The name of the module generated for a linked design, as D1 decides it: the module that
+	the views instantiating the design name (_module_of), or the component's VLNV name for such a
+	view with no componentInstantiationRef, as Kactus2 writes hierarchical components (step 8a).
+	Refuses the top's own parameters (D8)."""
 	if linked.design.parameters:
 		raise ValueError(
 			f"design {linked.vlnv} has parameters of its own: the top's parameters are not "
@@ -1388,14 +1390,15 @@ def _module_name(linked):
 			continue
 		where = f"view '{view.name}' of component {component.vlnv}"
 		if view.component_instantiation_ref is None:
-			raise ValueError(f"{where} has no componentInstantiationRef, so it names no module")
+			names[view.name] = component.vlnv.name
+			continue
 		instantiation = _component_instantiation(view, component_instantiations, where)
 		if instantiation.module_parameters:
 			raise ValueError(
 				f"{where} gives the top module parameters: the top's parameters are not "
 				"supported yet"
 			)
-		names[view.name] = instantiation.module_name
+		names[view.name] = _module_of(component, instantiation)
 
 	if not names:  # D1 item 6
 		raise ValueError(
@@ -1460,7 +1463,7 @@ def _top_port_lines(linked):
 
 def _instance_instantiation(instance):
 	"""The component instantiation an instance instantiates: the one its component's views
-	with a componentInstantiationRef lead to, whose moduleName names the module (D4)."""
+	with a componentInstantiationRef lead to, which names the module (D4, _module_of)."""
 	component = instance.component
 	model = component.model or ipxact.Model()
 	component_instantiations = {i.name: i for i in model.component_instantiations}
@@ -1502,8 +1505,9 @@ def _instance_instantiation(instance):
 		raise ValueError(
 			f"no view of {who} has a componentInstantiationRef, so nothing names its module"
 		)
-	if len({i.module_name for i in chosen.values()}) > 1:
-		listed = ", ".join(f"view '{view}' gives '{i.module_name}'" for view, i in chosen.items())
+	names = {view: _module_of(component, i) for view, i in chosen.items()}
+	if len(set(names.values())) > 1:
+		listed = ", ".join(f"view '{view}' gives '{name}'" for view, name in names.items())
 		raise ValueError(f"the views of {who} give different module names: {listed}")
 	parameter_lines = {view: _module_parameter_lines(instance, i) for view, i in chosen.items()}
 	if len({tuple(lines) for lines in parameter_lines.values()}) > 1:
@@ -1513,22 +1517,25 @@ def _instance_instantiation(instance):
 		)
 		raise ValueError(f"the views of {who} give different module parameters: {listed}")
 	instantiation = next(iter(chosen.values()))
-	_check_name(instantiation.module_name, f"module name '{instantiation.module_name}' of {who}")
+	module_name = _module_of(component, instantiation)
+	_check_name(module_name, f"module name '{module_name}' of {who}")
 	return instantiation
 
 
 def _component_instantiation(view, component_instantiations, where):
 	"""The component instantiation a view's componentInstantiationRef names, refusing one that
-	does not exist or gives no moduleName (D1 item 3, and D4 for instances)."""
+	does not exist (D1 item 3, and D4 for instances). One with no moduleName is accepted: the
+	module is then the component's VLNV name (_module_of, step 8a)."""
 	component_instantiation = component_instantiations.get(view.component_instantiation_ref)
 	if component_instantiation is None:
 		raise ValueError(
 			f"{where} refers to component instantiation "
 			f"'{view.component_instantiation_ref}', which the component does not have"
 		)
-	if not component_instantiation.module_name:
-		raise ValueError(
-			f"component instantiation '{component_instantiation.name}' of {where} "
-			"has no moduleName"
-		)
 	return component_instantiation
+
+
+def _module_of(component, instantiation):
+	"""The module a component instantiation names: its moduleName, or the component's VLNV name
+	when it has none, as IEEE 1685-2022 6.15.3.2 f says (step 8a)."""
+	return instantiation.module_name or component.vlnv.name

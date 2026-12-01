@@ -1,5 +1,6 @@
 """D1: where the module name comes from. Each case changes the linked example."""
 import copy
+import dataclasses
 
 import pytest
 
@@ -33,9 +34,20 @@ def test_no_containing_component_is_refused(linked):  # item 2
 		_module_name(linked)
 
 
-def test_view_without_component_instantiation_ref_is_refused(linked):  # item 3
+def _rename_component(linked, name):
+	"""Give the containing component the VLNV name name."""
+	linked.component.vlnv = dataclasses.replace(linked.component.vlnv, name=name)
+
+
+def test_view_without_component_instantiation_ref_names_the_component(linked):  # step 8a
+	_model(linked).views[0].component_instantiation_ref = None  # as Kactus2 writes it
+	_rename_component(linked, "soc_top")
+	assert _module_name(linked) == "soc_top"
+
+
+def test_component_name_that_is_not_an_identifier_is_refused(linked):  # step 8a, D5
 	_model(linked).views[0].component_instantiation_ref = None
-	with pytest.raises(ValueError, match="has no componentInstantiationRef"):
+	with pytest.raises(ValueError, match="module name 'soc_a.component' from component"):
 		_module_name(linked)
 
 
@@ -46,10 +58,10 @@ def test_view_referring_to_a_missing_instantiation_is_refused(linked):  # item 3
 
 
 @pytest.mark.parametrize("missing", [None, ""])
-def test_instantiation_without_module_name_is_refused(linked, missing):  # item 3
+def test_instantiation_without_module_name_names_the_component(linked, missing):  # 6.15.3.2 f
 	_model(linked).component_instantiations[0].module_name = missing
-	with pytest.raises(ValueError, match="has no moduleName"):
-		_module_name(linked)
+	_rename_component(linked, "soc_top")
+	assert _module_name(linked) == "soc_top"
 
 
 def test_two_views_with_the_same_name_are_accepted(linked):  # item 4

@@ -1,6 +1,7 @@
 """D4 and D5: each instance is written with the module its component names. Each case changes
 the linked example's CPU."""
 import copy
+import dataclasses
 
 import ipxact
 import pytest
@@ -74,10 +75,19 @@ def test_view_referring_to_a_missing_instantiation_is_refused(linked):  # item 3
 
 
 @pytest.mark.parametrize("missing", [None, ""])
-def test_instantiation_without_module_name_is_refused(linked, missing):  # item 3
+def test_instantiation_without_module_name_names_the_component(linked, missing):  # 6.15.3.2 f
 	_model(linked).component_instantiations[0].module_name = missing
-	with pytest.raises(ValueError, match="has no moduleName"):
-		_instance_instantiation(_cpu(linked)).module_name
+	component = _cpu(linked).component
+	component.vlnv = dataclasses.replace(component.vlnv, name="cpu_core")
+	assert "  cpu_core cpu (\n" in _instance_lines(linked)
+
+
+def test_component_name_that_is_not_an_identifier_is_refused(linked):  # step 8a, D5
+	_model(linked).component_instantiations[0].module_name = None
+	component = _cpu(linked).component
+	component.vlnv = dataclasses.replace(component.vlnv, name="cpu.core")
+	with pytest.raises(ValueError, match="module name 'cpu.core' of component"):
+		_instance_lines(linked)
 
 
 def test_no_view_with_component_instantiation_ref_is_refused(linked):  # item 4
