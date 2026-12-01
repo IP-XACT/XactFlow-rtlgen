@@ -3,7 +3,7 @@
 A [XactFlow](https://github.com/IP-XACT/XactFlow) exporter plugin that generates a
 SystemVerilog top-level module from an IEEE 1685-2022 (IP-XACT) design.
 
-It is being written step by step. Steps 1 to 7 are done: the plugin is registered with
+It is being written step by step. Steps 1 to 8 are done: the plugin is registered with
 XactFlow as the `rtl` subcommand, links the design against its library, names the module from
 the component that holds the design, and writes the module with that component's ports and
 one instance per subcomponent, each named after the module its component gives, with its
@@ -14,7 +14,10 @@ interconnections between two instances are wired too: one `wire` per logical por
 ends map, named `<interconnection>_<logical port>` and numbered like the logical port. Ports
 may be connected in parts (written as concatenations), tied to constants (`tiedValue`) or left
 open; an input that only one end of a bus maps takes the abstraction definition's default
-value. Hierarchy and design configurations come in the next step.
+value. A hierarchical subcomponent gets a module of its own, generated from its design in the
+same run by the same rules, and a bus interface of the top (`hierInterface`) is wired straight
+to the instance's ports. Where the input gives no module name, the module is named after the
+component's VLNV name. Real SoCs come in the next step.
 
 ## Use
 
@@ -23,7 +26,8 @@ pip install -e .
 xactflow rtl <design.xml> --lib <dir> [--lib <dir> ...] --output <dir>
 ```
 
-It writes `<module>.sv` into the output folder. It can also take a design straight from an
+It writes `<module>.sv` into the output folder, and one more file for each hierarchical
+subcomponent. It can also take a design straight from an
 importer, with no XML file in between:
 
 ```bash
@@ -36,9 +40,14 @@ Since XactFlow 0.5.0 this also writes the importer's IP-XACT XML into the same f
 rtlgen refuses, with a message, anything it does not handle yet (see `docs/decisions.md`):
 
 - options, design configurations, a design that does not link, a module name it cannot find;
-- a hierarchical or virtual subcomponent, one in a language other than SystemVerilog, an
-  override naming no parameter of the component, a module parameter that is not typed or
-  whose value cannot be worked out, parameters on the top itself;
+- a virtual subcomponent, one in a language other than SystemVerilog, an override naming no
+  parameter of the component, a module parameter that is not typed or whose value cannot be
+  worked out, parameters on the top or on any generated module;
+- a hierarchical subcomponent it cannot generate: one that reaches its design only through a
+  design configuration, has views referencing different designs or also a view naming only an
+  RTL module, is given parameter values, or whose design is missing or does not link; two
+  components that give one module name, a generated module named like a leaf module, or a
+  hierarchy that loops;
 - a top port it cannot declare: a non-wire or array port, one with several vectors, or one
   named like an instance;
 - an instance port it cannot leave open: an input that nothing reaches, or bits of one, and a
@@ -51,15 +60,19 @@ rtlgen refuses, with a message, anything it does not handle yet (see `docs/decis
 - a tie-off it cannot write: a value on an instance output or `inout` or on a top input or
   `inout`, `default` on a port with no default value or on part of a port, a value that does
   not fit the port or cannot be worked out, or a tied port in another connection;
-- a bus interconnection it cannot wire yet: a monitor interconnection, a top bus interface
-  (`hierInterface`), more than two ends, modes other than an initiator with a target, no or
-  several abstraction types, an excluded port no port map uses, a port map that is tied off
-  (`logicalTieOff`), inverted or to a sub-port, an ascending logical range, ranges of unequal
-  size, logical or physical bits mapped twice, a physical port that is missing, phantom, an
-  array or not a wire, input bits that only one end maps, a logical port with `match` that only
-  one end maps, a default it cannot write, two inputs or two outputs on the same bits, a net
-  name that clashes, an interconnection name used twice, or a port bit on both a bus net and an
-  ad hoc connection.
+- a bus interconnection it cannot wire yet: a monitor interconnection, more than two ends,
+  modes other than an initiator with a target, no or several abstraction types, an excluded port
+  no port map uses, a port map that is tied off (`logicalTieOff`), inverted or to a sub-port, an
+  ascending logical range, ranges of unequal size, logical or physical bits mapped twice, a
+  physical port that is missing, phantom, an array or not a wire, input bits that only one end
+  maps, a logical port with `match` that only one end maps, a default it cannot write, two inputs
+  or two outputs on the same bits, a net name that clashes, an interconnection name used twice,
+  or a port bit on both a bus net and an ad hoc connection;
+- a bus interface of the top (`hierInterface`) it cannot wire yet: one joined to more than one
+  instance bus interface or to one of another mode (only an initiator with an initiator, or a
+  target with a target), a port map of its own that the checks above refuse, an instance output
+  on a top input or an instance input on a top output, top output bits that nothing drives, or a
+  top port bit also reached another way.
 
 ## Docs
 

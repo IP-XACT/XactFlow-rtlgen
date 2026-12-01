@@ -726,6 +726,12 @@ def _ad_hoc_nets(linked):
 	for member in _tied_connections(linked):  # tied to a value, or left open on purpose (step 7c)
 		for external in linked.ad_hoc_external_ports.get(member, []):
 			reached.setdefault(external.port.name, []).append(_selection(linked, member, external))
+	for interconnection in linked.interconnections:  # through a top bus interface (step 8c)
+		if interconnection.hier_interfaces:
+			_check_interconnection(linked, interconnection)
+			for pieces in _top_pieces(linked, interconnection).values():
+				for port, bits, carried in pieces:
+					reached.setdefault(port.name, []).append(bits)
 	for port in model.ports:
 		if not port.wire or port.wire.direction is not ipxact.Direction.OUT:
 			continue
@@ -887,8 +893,11 @@ def _default_value(port, ties):
 
 def _assign_lines(linked):
 	"""'  assign <top output> = <constant>;' for each top output tied to a value, in design order,
-	then a blank line; nothing when there is none (step 7c decision 3)."""
+	then a blank line; nothing when there is none (step 7c decision 3). Then the same for each top
+	output that takes its logical port's default through a hierInterface (step 8c, _hier_wiring)."""
 	_, assigns = _ties(linked)
+	_, defaults = _hier_wiring(linked)
+	assigns = {**assigns, **defaults}
 	lines = "".join(f"  assign {port} = {constant};\n" for port, constant in assigns.items())
 	return lines + "\n" if lines else ""
 
@@ -916,11 +925,7 @@ def _bus_nets(linked):
 	}
 	taken.update({name: f"instance '{name}'" for name in linked.instances})
 	taken.update({name: f"ad hoc net '{name}'" for name, width in ad_hoc})
-	ad_hoc_bits = {}
-	for connection in _ad_hoc_names(linked):
-		for instance, port, bits in _ad_hoc_keys(linked, connection):
-			if instance is not None:
-				ad_hoc_bits.setdefault((instance, port), []).append((bits, connection))
+	ad_hoc_bits = _ad_hoc_bits(linked)
 	tied = _tied_connections(linked)
 	for monitor in linked.monitor_interconnections:
 		raise ValueError(
@@ -935,10 +940,12 @@ def _bus_nets(linked):
 				"names must be unique"
 			)
 		names.add(interconnection.name)
-		_check_interconnection(interconnection)
+		_check_interconnection(linked, interconnection)
+		if interconnection.hier_interfaces:  # wired below, by _hier_wiring (step 8c)
+			continue
 		first, second = interconnection.endpoints
-		first_pieces = _port_map_pieces(interconnection, first)
-		second_pieces = _port_map_pieces(interconnection, second)
+		first_pieces = _end_pieces(interconnection, first)
+		second_pieces = _end_pieces(interconnection, second)
 		ends = ((first, first_pieces, second_pieces), (second, second_pieces, first_pieces))
 		for end, own, other in ends:
 			for logical, pieces in own.items():
@@ -975,28 +982,211 @@ def _bus_nets(linked):
 					expression = _net_slice(net, piece[2], high)
 					_add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what)
 		groups.append((interconnection.name, nets))
+	connections, _ = _hier_wiring(linked)
+	for end, piece, expression, what in connections:
+		_add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what)
 	return groups, ports
 
 
-def _port_map_pieces(interconnection, end):
-	"""The port maps of an interconnection's end by logical port, in port-map order: logical
-	port -> [(physical port, bits, (left, right))], with bits None for the whole physical port or
-	the (left, right) its partSelect selects, and (left, right) the logical bits it carries (step
-	7g). They are in the component, so they are worked out with the instance's parameters, as
-	port widths are (decision 4, D12): the partSelect as in step 7d (_part_select_bits), the
-	logical range in _logical_bits. Logical bits mapped twice are refused (SCR 6.20); physical
-	bits mapped twice are refused in _add_bus_piece. Informative and excluded port maps are left
-	out (_wired_port_maps, step 7h)."""
+def _ad_hoc_bits(linked):
+	"""The bits of instance ports that ad hoc connections reach: (instance name, port name) ->
+	[(bits, connection)], with bits None for the whole port (_ad_hoc_keys)."""
+	ad_hoc_bits = {}
+	for connection in _ad_hoc_names(linked):
+		for instance, port, bits in _ad_hoc_keys(linked, connection):
+			if instance is not None:
+				ad_hoc_bits.setdefault((instance, port), []).append((bits, connection))
+	return ad_hoc_bits
+
+
+def _hier_wiring(linked):
+	"""The wiring of each interconnection that reaches a bus interface of the top through a
+	hierInterface (step 8c): [(end, piece, expression, what)] for the instance's pieces, each
+	connected straight to the slice of a top port that carries the same logical bits (decision 1,
+	IEEE 1685-2022 6.5.5.2), and top port slice -> constant for each top output that takes its
+	logical port's default (decision 3). The rules between the two sides are those between two
+	instances (decision 3): an instance output on a top input, and an instance input on a top
+	output, are refused; a logical port only the instance maps follows step 7f
+	(_one_end_default), and its input bits that the top does not map are refused where the port
+	is written (_port_expression); a logical port only the top maps leaves a top input unused and
+	gives a top output its default (_top_default); top output bits that only the top maps are
+	refused. Top port bits that an ad hoc connection or another interconnection also reaches are
+	refused (decision 4)."""
+	connections = []
+	assigns = {}
+	ad_hoc_bits = _ad_hoc_bits(linked)
+	top_resolve = xactflow.parameter_resolver(linked.component.parameters)
+	owner = f"component {linked.component.vlnv}"
+	reached = {}  # top port name -> [(bits, what reaches them)]
+	for connection in _ad_hoc_names(linked):
+		for instance, port, bits in _ad_hoc_keys(linked, connection):
+			if instance is None:
+				reached.setdefault(port, []).append((bits, f"ad hoc connection '{connection}'"))
+	for interconnection in linked.interconnections:
+		if not interconnection.hier_interfaces:
+			continue
+		_check_interconnection(linked, interconnection)
+		end = interconnection.endpoints[0]
+		instance = end.instance.instance_name
+		resolve = _resolver(end.instance)
+		who = f"interconnection '{interconnection.name}'"
+		own = _end_pieces(interconnection, end)
+		boundary = _top_pieces(linked, interconnection)
+		for top_pieces in boundary.values():
+			for top_port, top_bits, top_carried in top_pieces:
+				for other, by in reached.get(top_port.name, []):
+					if _overlaps(top_bits, other):
+						where = _port_text(None, top_port.name, top_bits)
+						verb = "is" if top_bits is None else "are"
+						raise ValueError(
+							f"{where} {verb} reached through {who} and by {by}: a port bit can't "
+							"be on both"
+						)
+				reached.setdefault(top_port.name, []).append((top_bits, who))
+		for logical, pieces in own.items():
+			if logical in boundary:
+				continue
+			for piece in pieces:
+				default = _one_end_default(
+					linked, interconnection, end, logical, piece, ad_hoc_bits
+				)
+				if default is not None:
+					what = f"the default of logical port '{logical}' in {who}"
+					connections.append((end, piece, default, what))
+		for logical, top_pieces in boundary.items():
+			pieces = own.get(logical)
+			if pieces is None:
+				for top_piece in top_pieces:
+					constant = _top_default(linked, interconnection, logical, top_piece)
+					if constant is not None:
+						assigns[_top_slice(top_piece[0].name, top_piece[1])] = constant
+				continue
+			covered = set()
+			for port, bits, carried in pieces:
+				whole = _port_range(port, resolve, f"instance '{instance}'")
+				bounds = bits or whole or (0, 0)
+				for top_port, top_bits, top_carried in top_pieces:
+					high, low = min(carried[0], top_carried[0]), max(carried[1], top_carried[1])
+					if high < low:
+						continue
+					directions = (port.wire.direction, top_port.wire.direction)
+					if directions == (ipxact.Direction.OUT, ipxact.Direction.IN):
+						raise ValueError(
+							f"{who} drives top input '{top_port.name}' from output "
+							f"'{port.name}' of instance '{instance}': the input is driven from "
+							"outside the module"
+						)
+					if directions == (ipxact.Direction.IN, ipxact.Direction.OUT):
+						raise ValueError(
+							f"{who} joins top output '{top_port.name}' to input '{port.name}' of "
+							f"instance '{instance}', so nothing drives the output"
+						)
+					covered.update(range(low, high + 1))
+					sub = _physical_bits(bounds, carried, (high, low))
+					top_whole = _port_range(top_port, top_resolve, owner)
+					top_bounds = top_bits or top_whole or (0, 0)
+					top_sub = _physical_bits(top_bounds, top_carried, (high, low))
+					key = None if whole is None or sub == tuple(whole) else sub
+					whole_top = top_whole is None or top_sub == tuple(top_whole)
+					expression = _top_slice(top_port.name, None if whole_top else top_sub)
+					what = f"top port slice '{expression}' of {who}"
+					connections.append((end, (port, key, (high, low)), expression, what))
+			for top_port, top_bits, top_carried in top_pieces:
+				alone = set(range(top_carried[1], top_carried[0] + 1)) - covered
+				if alone and top_port.wire.direction is ipxact.Direction.OUT:
+					runs = ", ".join(_range_text(run) for run in _bit_runs(alone))
+					where = _port_text(None, top_port.name, top_bits)
+					raise ValueError(
+						f"{where}, a top output, carries logical bits {runs} of '{logical}' in "
+						f"{who}, which only the top's bus interface maps, so nothing drives them"
+					)
+	return connections, assigns
+
+
+def _physical_bits(bounds, carried, logical):
+	"""The physical bits (left, right) that carry the logical bits logical of a port map whose
+	physical bits bounds carry the logical bits carried, left to left (IEEE 1685-2022 6.5.5.1
+	b)."""
+	step = -1 if bounds[0] > bounds[1] else 1
+	left = bounds[0] + step * (carried[0] - logical[0])
+	return (left, left + step * (logical[0] - logical[1]))
+
+
+def _top_default(linked, interconnection, logical, piece):
+	"""For a logical port that only the top's bus interface maps in a hierarchical connection
+	(step 8c decision 3), the constant that drives a top output, or the bits of it the port map
+	selects: the logical port's default value, sized to them (7.5.5 Rule A, as _one_end_default
+	does for an instance input). None for a top input or inout, which is left unused. Refused: a
+	top output whose logical port has no default, as nothing drives it, and a logical port with
+	match (SCR 6.33)."""
+	top = interconnection.hier_interfaces[0].bus_interface
+	pin, bits, _ = piece
+	where = (
+		f"interconnection '{interconnection.name}': logical port '{logical}' is mapped only by "
+		f"bus interface '{top.name}' of the top"
+	)
+	reference, definition, port = _abstraction_port(linked, top, logical, where)
+	if pin.wire.direction is not ipxact.Direction.OUT:
+		return None
+	if port.wire.default_value is None:
+		raise ValueError(
+			f"{where}, so nothing drives its top output '{pin.name}': the abstraction definition "
+			"gives it no default"
+		)
+	resolve = xactflow.parameter_resolver(linked.component.parameters)
+	owner = f"component {linked.component.vlnv}"
+	return _default_constant(
+		where, reference, definition, port, pin, bits, resolve, owner, "top output"
+	)
+
+
+def _end_pieces(interconnection, end):
+	"""_port_map_pieces for an instance's end of an interconnection, worked out with the
+	instance's parameters."""
 	instance = end.instance.instance_name
 	where = (
 		f"bus interface '{end.bus_interface.name}' of instance '{instance}' in interconnection "
 		f"'{interconnection.name}'"
 	)
-	resolve = _resolver(end.instance)
-	owner = f"instance '{instance}'"
-	ports = {port.name: port for port in end.instance.component.model.ports}
+	return _port_map_pieces(
+		where, end.bus_interface, end.source.exclude_ports, end.instance.component.model.ports,
+		_resolver(end.instance), f"instance '{instance}'",
+	)
+
+
+def _top_pieces(linked, interconnection):
+	"""_port_map_pieces for the bus interface of the top that an interconnection's hierInterface
+	names (step 8c), worked out with the containing component's parameters (D14)."""
+	component = linked.component
+	model = component.model or ipxact.Model()
+	return _port_map_pieces(
+		_top_where(linked, interconnection), interconnection.hier_interfaces[0].bus_interface, [],
+		model.ports, xactflow.parameter_resolver(component.parameters),
+		f"component {component.vlnv}",
+	)
+
+
+def _top_where(linked, interconnection):
+	"""Where the bus interface of the top that an interconnection's hierInterface names is."""
+	return (
+		f"bus interface '{interconnection.hier_interfaces[0].bus_interface.name}' of the top "
+		f"component {linked.component.vlnv} in interconnection '{interconnection.name}'"
+	)
+
+
+def _port_map_pieces(where, bus_interface, excluded, ports, resolve, owner):
+	"""The port maps of a bus interface, an instance's or the top's (step 8c), by logical port,
+	in port-map order: logical port -> [(physical port, bits, (left, right))], with bits None for
+	the whole physical port or the (left, right) its partSelect selects, and (left, right) the
+	logical bits it carries (step 7g). ports are its component's, and resolve and owner work out
+	and name them: the port maps are in the component, so they are worked out with its
+	parameters, as port widths are (decision 4, D12). The partSelect follows step 7d
+	(_part_select_bits), the logical range _logical_bits. Logical bits mapped twice are refused
+	(SCR 6.20); physical bits mapped twice are refused in _add_bus_piece. Informative port maps
+	and those of the excluded ports are left out (_wired_port_maps, step 7h)."""
+	ports = {port.name: port for port in ports}
 	pieces = {}
-	for port_map in _wired_port_maps(end):
+	for port_map in _wired_port_maps(bus_interface, excluded):
 		logical = port_map.logical_port
 		port = ports[port_map.physical_port]
 		maps = f"{where} maps logical port '{logical}'"
@@ -1137,7 +1327,27 @@ def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 		f"interconnection '{interconnection.name}': logical port '{logical}' is mapped only by bus "
 		f"interface '{end.bus_interface.name}' of instance '{instance}'"
 	)
-	reference = end.bus_interface.abstraction_types[0].abstraction_ref
+	reference, definition, port = _abstraction_port(linked, end.bus_interface, logical, where)
+	if pin.wire.direction is not ipxact.Direction.IN or port.wire.default_value is None:
+		return None
+	for other, connection in ad_hoc_bits.get((instance, physical), []):
+		if _overlaps(bits, other):
+			raise ValueError(
+				f"{where}, so its input '{physical}' takes the abstraction definition's default "
+				f"value, and it is also in ad hoc connection '{connection}': a port can't take both"
+			)
+	return _default_constant(
+		where, reference, definition, port, pin, bits, _resolver(end.instance),
+		f"instance '{instance}'", "input",
+	)
+
+
+def _abstraction_port(linked, bus_interface, logical, where):
+	"""The abstractionRef of a bus interface, the abstraction definition it names, and that
+	definition's wire port for a logical port that only one side maps (step 7f), with where
+	leading the messages. Refused: a definition that is not in the library, a logical port that is
+	not a wire port in it, and one with match, which both sides must map (SCR 6.33)."""
+	reference = bus_interface.abstraction_types[0].abstraction_ref
 	definition = linked.library.get_abstraction_definition(reference.vlnv)
 	if definition is None:
 		raise ValueError(
@@ -1154,26 +1364,24 @@ def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 			f"{where}, but abstraction definition {definition.vlnv} sets match on it, so both ends "
 			"must map it (SCR 6.33)"
 		)
-	if pin.wire.direction is not ipxact.Direction.IN or port.wire.default_value is None:
-		return None
-	for other, connection in ad_hoc_bits.get((instance, physical), []):
-		if _overlaps(bits, other):
-			raise ValueError(
-				f"{where}, so its input '{physical}' takes the abstraction definition's default "
-				f"value, and it is also in ad hoc connection '{connection}': a port can't take both"
-			)
+	return reference, definition, port
+
+
+def _default_constant(where, reference, definition, port, pin, bits, resolve, owner, kind):
+	"""The default value of a logical port, the abstraction definition port port, as a constant
+	sized to the bits of pin it fills, a port of owner worked out with resolve (step 7f decision
+	7, _sized_constant). An abstractionRef that sets parameter values of the definition is
+	refused."""
 	if reference.config_element_values:
 		raise ValueError(
 			f"{where}, whose abstractionRef sets parameter values of abstraction definition "
 			f"{definition.vlnv} (configurableElementValues): not supported yet"
 		)
-	bounds = bits if bits is not None else _port_range(
-		pin, _resolver(end.instance), f"instance '{instance}'"
-	)
+	bounds = bits if bits is not None else _port_range(pin, resolve, owner)
 	width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
 	text = port.wire.default_value.value.strip()
 	what = (
-		f"{where}, so its input '{physical}' ({width} bit{'s' * (width > 1)}) takes the "
+		f"{where}, so its {kind} '{pin.name}' ({width} bit{'s' * (width > 1)}) takes the "
 		f"abstraction definition's default value {text}"
 	)
 	return _sized_constant(text, width, xactflow.parameter_resolver(definition.parameters), what)
@@ -1194,31 +1402,52 @@ def _check_bus_directions(net, sides):
 		raise ValueError(f"bus net '{net}' joins two outputs ({listed}): both drive it")
 
 
-def _check_interconnection(interconnection):
-	"""Refuse an interconnection that rtlgen can't wire yet (D20 items 2 and 3)."""
+def _check_interconnection(linked, interconnection):
+	"""Refuse an interconnection that rtlgen can't wire yet (D20 items 2 and 3). Since step 8c an
+	interconnection may reach a bus interface of the top through a hierInterface: with one
+	instance's bus interface of the same mode, an initiator or a target (IEEE 1685-2022 SCR 2.4
+	to 2.9), the top's bus interface checked as an instance's is."""
 	name = interconnection.name
+	ends = interconnection.endpoints
 	if interconnection.hier_interfaces:
+		tops = interconnection.hier_interfaces
+		if len(ends) != 1 or len(tops) != 1:
+			raise ValueError(
+				f"interconnection '{name}' joins {len(ends)} instance bus interface(s) and "
+				f"{len(tops)} of the top: only one of each is supported (no broadcast)"
+			)
+		end, top = ends[0], tops[0].bus_interface
+		modes = (ipxact.InterfaceMode.INITIATOR, ipxact.InterfaceMode.TARGET)
+		if end.bus_interface.mode is not top.mode or top.mode not in modes:
+			raise ValueError(
+				f"interconnection '{name}' joins {end.instance.instance_name}."
+				f"{end.bus_interface.name} ({end.bus_interface.mode.value}) with bus interface "
+				f"'{top.name}' of the top ({top.mode.value}): only an initiator with an initiator, "
+				"or a target with a target, is supported (IEEE 1685-2022 SCR 2.4 to 2.9)"
+			)
+		where = _top_where(linked, interconnection)
+		count = len(top.abstraction_types)
+		if count != 1:
+			raise ValueError(f"{where} has {count} abstractionTypes: only one is supported yet")
+		model = linked.component.model or ipxact.Model()
+		_check_port_maps(where, top, [], model.ports, f"component {linked.component.vlnv}")
+	elif len(ends) != 2:
 		raise ValueError(
-			f"interconnection '{name}' reaches bus interface "
-			f"'{interconnection.hier_interfaces[0].source.bus_ref}' of the top (a hierInterface): "
-			"top-level bus interfaces are not supported yet"
-		)
-	if len(interconnection.endpoints) != 2:
-		raise ValueError(
-			f"interconnection '{name}' has {len(interconnection.endpoints)} "
+			f"interconnection '{name}' has {len(ends)} "
 			"active interfaces: only two are supported (no broadcast)"
 		)
-	modes = {end.bus_interface.mode for end in interconnection.endpoints}
-	if modes != {ipxact.InterfaceMode.INITIATOR, ipxact.InterfaceMode.TARGET}:
-		listed = " and ".join(
-			f"{end.instance.instance_name}.{end.bus_interface.name} "
-			f"({end.bus_interface.mode.value})"
-			for end in interconnection.endpoints
-		)
-		raise ValueError(
-			f"interconnection '{name}' joins {listed}: only an initiator with a target is "
-			"supported yet"
-		)
+	else:
+		modes = {end.bus_interface.mode for end in ends}
+		if modes != {ipxact.InterfaceMode.INITIATOR, ipxact.InterfaceMode.TARGET}:
+			listed = " and ".join(
+				f"{end.instance.instance_name}.{end.bus_interface.name} "
+				f"({end.bus_interface.mode.value})"
+				for end in ends
+			)
+			raise ValueError(
+				f"interconnection '{name}' joins {listed}: only an initiator with a target is "
+				"supported yet"
+			)
 	for end in interconnection.endpoints:
 		where = (
 			f"bus interface '{end.bus_interface.name}' of instance "
@@ -1237,28 +1466,32 @@ def _check_interconnection(interconnection):
 					f"{where} excludes port '{excluded.value}', which no port map of it uses: an "
 					"excluded port must be in one (IEEE 1685-2022 7.4.2)"
 				)
-		_check_port_maps(where, end)
+		_check_port_maps(
+			where, end.bus_interface, end.source.exclude_ports, end.instance.component.model.ports,
+			f"instance '{end.instance.instance_name}'",
+		)
 
 
-def _wired_port_maps(end):
+def _wired_port_maps(bus_interface, excluded):
 	"""The port maps of an interconnection's end that take part in its connections (step 7h): all
 	but an informative one, which makes no connection to its physical port (IEEE 1685-2022
 	6.7.3.2 d), and those of a physical port the end excludes, which are treated as if they were
 	not in the port maps (7.4.2). A logical port they leave out counts as mapped by the other end
-	only (step 7f)."""
-	excluded = {port.value for port in end.source.exclude_ports}
+	only (step 7f). excluded are the end's excludePorts; a bus interface of the top has none."""
+	excluded = {port.value for port in excluded}
 	return [
-		port_map for port_map in end.bus_interface.abstraction_types[0].port_maps
+		port_map for port_map in bus_interface.abstraction_types[0].port_maps
 		if not port_map.is_informative and port_map.physical_port not in excluded
 	]
 
 
-def _check_port_maps(where, end):
-	"""Refuse a port map of an interconnection's end that rtlgen can't wire yet (D20 item 4).
-	Ranges, partSelects and repeated maps are checked in _port_map_pieces (step 7g). Informative
-	and excluded port maps are left out, as they connect nothing (_wired_port_maps, step 7h)."""
-	ports = {port.name: port for port in end.instance.component.model.ports}
-	for port_map in _wired_port_maps(end):
+def _check_port_maps(where, bus_interface, excluded, ports, owner):
+	"""Refuse a port map of a bus interface, an instance's or the top's (step 8c), that rtlgen
+	can't wire yet (D20 item 4), ports being its component's, which owner names. Ranges,
+	partSelects and repeated maps are checked in _port_map_pieces (step 7g). Informative and
+	excluded port maps are left out, as they connect nothing (_wired_port_maps, step 7h)."""
+	ports = {port.name: port for port in ports}
+	for port_map in _wired_port_maps(bus_interface, excluded):
 		logical = port_map.logical_port
 		physical = port_map.physical_port
 		maps = f"{where} maps logical port '{logical}'"
@@ -1276,9 +1509,7 @@ def _check_port_maps(where, end):
 		port = ports.get(physical)
 		if port is None:
 			raise ValueError(f"{maps} to port '{physical}', which the component does not have")
-		_check_name(
-			physical, f"port name '{physical}' of instance '{end.instance.instance_name}'"
-		)
+		_check_name(physical, f"port name '{physical}' of {owner}")
 		if port.wire is None:
 			raise ValueError(
 				f"{maps} to port '{physical}', which is not a wire port: "

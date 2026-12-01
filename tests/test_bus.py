@@ -75,12 +75,16 @@ def test_monitor_interconnection_is_refused(linked):  # decision 9
 		_bus_nets(linked)
 
 
-def test_hier_interface_is_refused(linked):  # decision 8
+def test_hier_interface_of_another_mode_is_refused(linked):  # step 8c decision 2
 	interconnection = _interconnection(linked, "cpu_to_bus")
-	end = interconnection.endpoints.pop()
+	end = interconnection.endpoints.pop()  # bus's s0, a target, stands in for the top's
 	hier = ipxact.HierInterface(bus_ref="s0")
 	interconnection.hier_interfaces.append(ResolvedHierInterface(end.bus_interface, hier))
-	with pytest.raises(ValueError, match="'cpu_to_bus' reaches bus interface 's0' of the top"):
+	message = (
+		"'cpu_to_bus' joins cpu.apb \\(initiator\\) with bus interface 's0' of the top "
+		"\\(target\\)"
+	)
+	with pytest.raises(ValueError, match=message):
 		_bus_nets(linked)
 
 
