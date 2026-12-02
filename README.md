@@ -3,7 +3,7 @@
 A [XactFlow](https://github.com/IP-XACT/XactFlow) exporter plugin that generates a
 SystemVerilog top-level module from an IEEE 1685-2022 (IP-XACT) design.
 
-It is being written step by step. Steps 1 to 8 are done: the plugin is registered with
+It is being written step by step. Steps 1 to 9 are done: the plugin is registered with
 XactFlow as the `rtl` subcommand, links the design against its library, names the module from
 the component that holds the design, and writes the module with that component's ports and
 one instance per subcomponent, each named after the module its component gives, with its
@@ -17,7 +17,11 @@ open; an input that only one end of a bus maps takes the abstraction definition'
 value. A hierarchical subcomponent gets a module of its own, generated from its design in the
 same run by the same rules, and a bus interface of the top (`hierInterface`) is wired straight
 to the instance's ports. Where the input gives no module name, the module is named after the
-component's VLNV name. Real SoCs come in the next step.
+component's VLNV name. A module parameter's value may be a SystemVerilog package name
+(`pkg::NAME`), written as it stands; ports of a packed struct type are declared with that type
+and connected whole to a top port; and an output on several bus nets, or on a bus net and in an
+ad hoc connection, drives the other nets with `assign`s. With these, it generates the standard
+top of the Triglav SoC; generating the address-map packages it needs comes next.
 
 ## Use
 
@@ -39,21 +43,27 @@ Since XactFlow 0.5.0 this also writes the importer's IP-XACT XML into the same f
 
 rtlgen refuses, with a message, anything it does not handle yet (see `docs/decisions.md`):
 
-- options, design configurations, a design that does not link, a module name it cannot find;
+- options, design configurations, a library that reports errors, a design that does not link, a
+  module name it cannot find;
 - a virtual subcomponent, one in a language other than SystemVerilog, an override naming no
   parameter of the component, a module parameter that is not typed or whose value cannot be
-  worked out, parameters on the top or on any generated module;
+  worked out (a package name is passed on only as the whole value, and refused with a
+  `minimum` or `maximum`), parameters on the top or on any generated module;
 - a hierarchical subcomponent it cannot generate: one that reaches its design only through a
   design configuration, has views referencing different designs or also a view naming only an
   RTL module, is given parameter values, or whose design is missing or does not link; two
   components that give one module name, a generated module named like a leaf module, or a
   hierarchy that loops;
-- a top port it cannot declare: a non-wire or array port, one with several vectors, or one
+- a top port it cannot declare: a transactional or array port, one with several vectors, or one
   named like an instance;
+- a structured port it cannot write: anything but a packed struct `in` or `out` with no
+  sub-ports or vectors and one type definition named `[pkg::]name[...]`; one in anything but an
+  ad hoc connection joining it whole to one top port of the same type and direction; a
+  structured input that nothing reaches;
 - an instance port it cannot leave open: an input that nothing reaches, or bits of one, and a
   bus interface with `connectionRequired` that no interconnection uses;
-- an ad hoc connection it cannot wire yet: whole ports of different widths, opposite bit
-  orders, a phantom, array or non-wire port, a sub-port, a part select it cannot take (indices,
+- an ad hoc connection it cannot wire yet: whole ports of different widths, opposite bit orders,
+  a phantom, array or transactional port, a sub-port, a part select it cannot take (indices,
   outside the port, against it, partly overlapping another), a net that joins two top ports or
   slices, an instance output driving a top input, a top output or bits of one that nothing
   drives, or a connection name that clashes with an instance or a top port or is used twice;
@@ -67,7 +77,9 @@ rtlgen refuses, with a message, anything it does not handle yet (see `docs/decis
   physical port that is missing, phantom, an array or not a wire, input bits that only one end
   maps, a logical port with `match` that only one end maps, a default it cannot write, two inputs
   or two outputs on the same bits, a net name that clashes, an interconnection name used twice,
-  or a port bit on both a bus net and an ad hoc connection;
+  an input or `inout` bit on both a bus net and an ad hoc connection or on two bus nets, or an
+  output on several nets that is only part of one of them or whose ad hoc net has another
+  driver;
 - a bus interface of the top (`hierInterface`) it cannot wire yet: one joined to more than one
   instance bus interface or to one of another mode (only an initiator with an initiator, or a
   target with a target), a port map of its own that the checks above refuse, an instance output
@@ -78,6 +90,8 @@ rtlgen refuses, with a message, anything it does not handle yet (see `docs/decis
 
 - `docs/decisions.md`: the decisions that shape the exporter, why they were made, and what
   would reopen them.
+- `docs/scr-checks.md`: the checks rtlgen makes that an IEEE 1685 semantic consistency rule
+  covers, each to be removed once XactFlow checks that rule (D35).
 
 ## Tests
 

@@ -226,7 +226,7 @@ D28 (2026-11-30)*
   - XactFlow checks overrides against the component itself: the check in 2 can go.
 
 ## D7. How a module parameter's value is written
-*2026-11-19 · active*
+*2026-11-19 · active · item 5 amended for package names by D31 (2026-12-01)*
 
 - **Decision:** a value that refers to no parameter is written exactly as the XML has it. A
   value that refers to a parameter is worked out by XactFlow's evaluator and written as a plain
@@ -391,7 +391,8 @@ item 3 superseded by D23 (2026-11-27); items 3 and 4 on bus nets by D26 (2026-11
 
 ## D13. What rtlgen cannot wire yet is refused
 *2026-11-24 · active · extended to top ports by D17 (2026-11-25), to buses by D20 (2026-11-26);
-items 4 and 6 superseded by D23 and D22 (2026-11-27)*
+items 4 and 6 superseded by D23 and D22 (2026-11-27); item 2 amended for packed structs by D32
+(2026-12-01)*
 
 - **Decision:** an ad hoc connection with any of these is refused, with a message naming the
   connection and, for 1 to 5, the port and its instance:
@@ -523,7 +524,7 @@ D24, and to bus interfaces of the top by D30 (2026-11-30)*
 
 ## D17. What rtlgen cannot write at a top port is refused
 *2026-11-25 · active · item 3 superseded by D22 (2026-11-27), item 2's `partSelect` by D24
-(2026-11-30)*
+(2026-11-30); items 1 and 2 amended for packed structs by D32 (2026-12-01)*
 
 - **Decision:** the refusals of D13, for the top-port end:
   1. When declaring any top port, connected or not (D14): a port that is not a wire port, one
@@ -661,7 +662,8 @@ item 2's `hierInterface` by D30 (2026-11-30)*
   `abstractionType`s stay refused, as views were left out of step 8 (D29).
 
 ## D21. Open instance ports
-*2026-11-27 · active · supersedes D10's "only connected ports are listed"*
+*2026-11-27 · active · supersedes D10's "only connected ports are listed"; item 3 amended for
+packed structs by D32 (2026-12-01)*
 
 - **Decision:** an instance port that no connection reaches is an open port.
   1. An open output or `inout` is written `.<port>()`, among the connected ports, in the
@@ -808,7 +810,8 @@ item 2's `hierInterface` by D30 (2026-11-30)*
 - **Revisit if:** a real input has a pass-through between top slices.
 
 ## D25. Defaults for a logical port that one end maps
-*2026-11-30 · active · supersedes D19 item 1; extended to top outputs by D30 (2026-11-30)*
+*2026-11-30 · active · supersedes D19 item 1; extended to top outputs by D30 (2026-11-30); items 1
+and 6's sizing of the default superseded by D36 (2026-12-02)*
 
 - **Decision:** a logical port that only one end of an interconnection maps makes no net. Its
   physical port is handled by direction:
@@ -845,7 +848,8 @@ item 2's `hierInterface` by D30 (2026-11-30)*
 
 ## D26. Ranges in bus port maps
 *2026-11-30 · active · supersedes D18 item 2's width, D19 items 2 and 5, D20 item 4's
-`logicalRange`, `partSelect` and repeated maps*
+`logicalRange`, `partSelect` and repeated maps; item 3's refusal of the same output bits on two
+nets superseded by D33 (2026-12-01)*
 
 - **Decision:** port maps may take part of a logical port, and part of a physical port.
   1. Net: one per logical port both ends map, named as in D18, numbered like the logical port and
@@ -993,7 +997,7 @@ item 2's `hierInterface` by D30 (2026-11-30)*
 
 ## D30. A bus interface of the top is wired straight to the instance
 *2026-11-30 · active · supersedes D20 item 2's `hierInterface`; extends D15, D16 and D25 to bus
-interfaces of the top*
+interfaces of the top; item 3's default sizing superseded by D36 (2026-12-02)*
 
 - **Decision:** an interconnection with a `hierInterface` joins a bus interface of an instance
   with a bus interface of the containing component, the top:
@@ -1041,3 +1045,218 @@ interfaces of the top*
 - **Revisit if:** a real input exports a bus interface in a mirrored or system mode, broadcasts
   through the top, or reaches a top port both through a bus interface and ad hoc (step 9:
   Triglav's taps).
+
+## D31. A module parameter's value may be a package name
+*2026-12-01 · active · amends D7 item 5*
+
+- **Decision:** a module parameter whose value comes to a bare SystemVerilog package name,
+  `pkg::NAME`, is written with that name as it stands:
+  `.MEM_MAP(apb_rt_subsystem_addr_map_pkg::APB_RT_INTERCONNECT_I_ADDR_PAIRS)`.
+  1. Form: only `identifier::identifier`, the whole value. It is reached directly or through
+     plain references: while a value is exactly one parameter's `parameterId`, it is followed to
+     that parameter's value in this design, the override if there is one, else the default.
+     `pkg::W + 1`, `pkg::A[3]` and `{pkg::A, pkg::B}` are still refused, as D7 item 5 refuses any
+     value the evaluator cannot work out.
+  2. Limits: refused when the module parameter, or a parameter on the way, has a `minimum` or
+     `maximum`, which cannot be checked against a name.
+  3. Other uses: a parameter whose value is a package name is still refused anywhere a number
+     is needed (a port's width, a tie, a default, a port map's range, another module parameter's
+     expression), and the message names the package name as the reason.
+  4. No package is written and no `import`: the compile flow has to supply the package. If it
+     does not, the compiler stops (Verilator: `PKGNODECL`).
+- **Why:** `pkg::NAME` is not an IP-XACT expression: only parameter identifiers may be named
+  (E.6.3.4, E.6.4, pp.337-338), and SCR 5.1 (p.245) says expressions "shall reference only
+  parameters in the document using their parameterId". The input breaks SCR 5.1 knowingly:
+  IP-XACT has no user-defined types or constants (E.2, E.8), so a value such as Triglav's
+  `addr_map_rule_t` array cannot be written in IP-XACT at all, only named. The standard says
+  nothing on what a tool does with a name it cannot work out, so refusing and passing it on are
+  both the tool's choice. Passing it on only as the whole value keeps rtlgen out of rewriting
+  SystemVerilog text, and a misspelt name still stops the compiler, not the simulation. Triglav
+  needs it twice: `SOCGEN_XBAR_ADDR_RULES` on the OBI interconnect and `MEM_MAP` on the APB-RT
+  interconnect, each the module parameter's own id with the package name as the design's
+  override. Neither has limits or another use.
+- **Considered:**
+  1. Refusing, as D7 does: Triglav could never be exported, as its address rules cannot be an
+     IP-XACT value.
+  2. Passing on any value the evaluator cannot work out: a typo would go into the RTL unseen.
+  3. Package names inside expressions (`pkg::W + 1`): rtlgen would rewrite SystemVerilog text.
+  4. Skipping the limits silently.
+- **Revisit if:** rtlgen writes the address-map packages itself (step 10), XactFlow's evaluator
+  learns package names, or a real input needs a package name inside an expression. Also when
+  XactFlow implements SCR 5.1 or 5.18: both are single-document rules, so it will then report
+  such a design as an error, in the library and in `link()`, and refuse it before rtlgen runs.
+
+## D32. Structured ports of a packed struct type
+*2026-12-01 · active · amends D13 item 2, D17 items 1 and 2, and D21 item 3, for packed structs*
+
+- **Decision:** a structured port of a SystemVerilog packed struct type is declared with that
+  type and connected whole.
+  1. Which: a packed `struct` with a direction of `in` or `out`, no `subPorts`, no `vectors`, and
+     one `structPortTypeDef` with no `typeParameters` and a `typeName` of the form `[pkg::]name`
+     followed by zero or more `[number:number]`. Refused, naming the port: sub-ports, a union or
+     an interface, an unpacked struct, `inout`, `vectors`, a phantom port, several type
+     definitions, type parameters, and a `typeName` of another form.
+  2. Declaration: the `typeName` as it stands, with no `wire`:
+     `output pad_attr_pkg::slvs_driver_t[4:0] hash_pad_attr_o,`.
+  3. Connections: only an ad hoc connection joining one instance port and one top port, both
+     structured, whole, in the same direction (an output with an output, an input with an
+     input). The instance port is connected to the top port, as D15 does: `.x(x)`. Refused,
+     naming the connection: a `tiedValue`, a `partSelect` or `subPortReference`, a port map that
+     names a structured port, a wire port in the connection, more ports than these two, a
+     structured net between two instances, a port in two connections, and a top output that
+     nothing drives.
+  4. Types: two structured ports join when the type part (`[pkg::]name`) is the same text and,
+     after one-element dimensions (`[0:0]`) are dropped, the dimensions have the same sizes in
+     the same bit order: `gpio_t[0:0]` joins `gpio_t`, and `gpio_t[7:0]` joins `gpio_t[8:1]`.
+     Refused: `gpio_t[7:0]` with `gpio_t[0:7]`, `gpio_t` with `slvs_driver_t`, and `gpio_t` with
+     `pad_attr_pkg::gpio_t`.
+  5. An instance's structured output that nothing reaches is left open, `.seu_events_o()` (D21).
+     A structured input that nothing reaches is refused.
+- **Why:** a structured port is one whose bits are grouped as a struct, union or interface
+  (6.15.23.2, p.147). `subPorts` is optional in the schema, and the `typeName` is a free string
+  (6.15.25.2, p.150), so a port with no sub-ports that names its SystemVerilog type is valid,
+  though the standard does not say what it means. Packed structured ports "can be connected to
+  other packed structured ports with the same or different typeName ... or to vectored wire
+  ports of the same bit width" (6.15.23.2 a), and SCR 6.24 asks ad hoc connections for the same
+  number of bits. rtlgen cannot work out a type's width, as only the package knows it, so it
+  joins only what is the same type by its text. This is stricter than the standard but never
+  joins two widths. Declaring the port with its type and no `wire` makes it a variable, which
+  works for 2-state member types where `wire T` is illegal, and a second driver is still a
+  compile error. Triglav has 28 structured ports, all packed structs with direction `out`, no
+  sub-ports and no vectors, and 18 ad hoc connections to them, each one instance port to the top
+  port of the same name. 7 of those join `gpio_t[0:0]` to `gpio_t`, which item 4 accepts.
+- **Considered:**
+  1. Also `vectors` on structured ports, and unions.
+  2. Typed nets between two instances, which need a declaration that Triglav does not use.
+  3. Declaring `output wire T`: illegal for 2-state member types.
+  4. Leaving the type check to the compiler, which warns about different widths in a packed
+     connection but does not stop. Comparing `typeName` text exactly: refuses 7 of Triglav's 18
+     joins.
+- **Revisit if:** a real input has structured ports with sub-ports, vectors, unions, interfaces
+  or unpacked structs, a structured net between instances, or fan-out from a structured top
+  port; or XactFlow implements SCR 6.50 (structured port compatibility, XactFlow issue 19),
+  which would check what item 4 checks.
+
+## D33. An output on several nets drives the others with assigns
+*2026-12-01 · active · supersedes D26 item 3's refusal of the same bits on two nets, for outputs*
+
+- **Decision:** an instance output whose bits are on several bus nets, or on a bus net and in an
+  ad hoc connection, stays connected to one net, and each other net is driven from it by an
+  `assign`.
+  1. Several bus nets: every interconnection keeps its own net (D18). The output is connected to
+     the first net it is on, in design order, and each other net is driven from that one:
+     `assign apb_rt_gpio_PADDR = apb_rt_mspu_csr_PADDR;`. Only the same output bits that are the
+     whole of every bus net they are on: refused, naming the port and the nets, are a shared
+     piece that is only part of a net, and pieces of one port that partly overlap across nets.
+  2. A bus net and an ad hoc connection: the output stays on its bus net, which must be the
+     whole of that net, and the ad hoc net, or the top port or slice it reaches, is driven with
+     the bits of the bus net that its connection takes: `assign hash_o[4] = obi_device4_ERR;`,
+     `assign instr_addr_top = obi_host1_ADDR[31:28];`. The ad hoc side may take the whole port
+     or a slice. Refused, naming both: another output or `inout` on that ad hoc net (SCR 6.9).
+  3. An input or `inout` on several nets is still refused (D26 item 3): an input on
+     two nets would have two drivers (SCR 6.9).
+  4. The assigns come after those of tied top outputs (D22) and of top-port defaults (D30).
+- **Why:** "The same physical port may be mapped to a number of different logical ports on the
+  same or different bus interfaces" (6.7.3.2, p.172), and "The same ports that make up a
+  busInterface can be used in ad hoc connections" (7.5, p.176). An output on several nets is one
+  driver of its port connection equivalence class (B.1.6, p.232), so it meets SCR 6.9. The
+  standard does not say how a netlister writes it: one net or several. Keeping each
+  interconnection's own net keeps D18's names, and an `assign` from the first net is how socgen
+  and the old exporter write it. Triglav needs both: the APB-RT interconnect's 11 shared outputs
+  (`m_paddr_o`, `m_pwdata_o` and the A/B/C copies of `m_pstrb_o`, `m_pwrite_o`, `m_penable_o`) are
+  each the whole of a net in all 7 APB interconnections (66 assigns), and two outputs are tapped
+  ad hoc: Ibex's `instr_addr_o` and the OBI-to-APB bridge's `obi_err_o`.
+- **Considered:**
+  1. One net for the shared output, named after the first interconnection or after the driving
+     port: changes D18's names for the other interconnections.
+  2. Slices: `assign net2[a:b] = net1[c:d]` for an output that is part of a net. Triglav has
+     none.
+  3. Taps as a step of their own (9d): the same pattern, so they went in with this one.
+- **Revisit if:** a real input shares only part of a bus net, shares an input or `inout`, or
+  XactFlow implements SCR 6.9, which would check item 2's second driver.
+
+## D34. Errors in the library are refused
+*2026-12-02 · active*
+
+- **Decision:** rtlgen refuses to export when the library reports an error, anywhere in it,
+  naming each error and where it is: "the library has errors: duplicate VLNV ... (...)". The
+  check comes before linking, after the checks of the export's own input (options, one design,
+  no design configuration). Warnings are ignored.
+- **Why:** XactFlow records what it finds while reading the library in `library.diagnostics`:
+  VLNVs used twice (SCR 1.1), the single-document SCR checks of every document, and, as
+  warnings, the files it skips. The errors on components are reported nowhere else, as `link()`
+  checks only the design's own document. `xactflow rtl` already refuses to call any exporter
+  when the library or the link reports an error, anywhere in the library. A program that calls
+  `RtlExporter().export()` itself skips that check; refusing the same errors keeps the two ways
+  the same. rtlgen only reads what XactFlow found and checks nothing itself, so it repeats none
+  of XactFlow's checks.
+- **Considered:**
+  1. Only the errors of the documents the design uses: looser than the CLI, and matching an
+     error to its document means reading its `location` text, which has several forms.
+  2. Leaving it to the caller, as the CLI does: a Python caller would get no protection.
+- **Revisit if:** XactFlow's `Exporter` contract says the library it passes has no errors, or
+  XactFlow gives each diagnostic its document.
+
+## D35. Checks that an SCR covers belong to XactFlow
+*2026-12-01 · active*
+
+- **Decision:** rtlgen does not repeat checks that XactFlow makes. A check whose condition an
+  Annex B semantic consistency rule (SCR) forbids, so that valid input never reaches it, belongs
+  to XactFlow:
+  1. Until XactFlow implements that SCR, rtlgen keeps its check, and the message names the SCR.
+     The checks are listed in `docs/scr-checks.md`.
+  2. At each XactFlow release, the SCRs it newly implements are compared with that list. A check
+     is removed once XactFlow's check reaches the same documents and the same parameter values
+     as rtlgen's.
+  3. What stays in rtlgen: refusals of valid input it cannot write yet, including those that also
+     catch input an SCR forbids, and its own decisions beyond the standard, such as names (D5)
+     and overwriting (D2). XactFlow's findings are read, not repeated: the errors of `link()`
+     and of the library (D34).
+- **Why:** XactFlow is the checker that every exporter shares. A check written twice drifts, and
+  costs code to write and keep. Removing them all now would let input the standard forbids
+  through to wrong RTL with no error: XactFlow 0.5.0 implements 15 of the 281 SCRs (1.2, 1.5,
+  1.9, 2.1 to 2.10, 2.17 and 13.5), and none of the 59 port rules (6.x). An SCR that XactFlow
+  implements may still cover fewer documents than rtlgen needs: 0.5.0's SCR 1.2 checks only the
+  instances' components, not the component that holds the design.
+- **Considered:**
+  1. Removing every check an SCR covers now: wrong RTL with no error until XactFlow catches up.
+  2. Keeping them for good: checks in two places that drift apart.
+  3. The list inside this entry: it changes with every XactFlow release, and entries here are
+     superseded, not edited.
+- **Revisit if:** XactFlow implements SCRs (at each release), or it states that exporters get only
+  input that passed every SCR it implements.
+
+## D36. A port map takes its own logical bits of a default
+*2026-12-02 · active · supersedes D25 items 1 and 6's sizing of the default to the port, and the
+same for top outputs in D30 item 3*
+
+- **Decision:** a physical port that takes a logical port's default value, an instance input
+  (D25) or a top output (D30), takes the logical bits that its port map carries of the default.
+  Bit i of the default is logical bit i: a port map of logical bits `[15:8]`, with a default of
+  `32'h1234AB01`, gets `8'hab`.
+  1. The default is a whole number of 0 or more (D22 item 7). It must fit the logical port's
+     width for the interface's mode (`onInitiator` or `onTarget`), worked out with the
+     abstraction definition's parameters, when the definition gives a width. With no width, any
+     size is accepted, and each port map takes its bits.
+  2. A width that cannot be worked out, or is not a whole number of 1 or more, is refused.
+- **Why:** Rule A (7.5.5, p.177) connects the pin to "that default value", the default of the
+  whole logical port: "the default logic value for this wire port" (5.5.2 e.1). Logical bits are
+  numbered from 0, with bit 0 the least significant (5.7.2 b, 6.5.5), and a logical range names
+  those bits (B.1.7), so a port map of `[15:8]` carries bits 15 to 8 of the port. The standard
+  does not say that bit i of the default is logical bit i. That is an inference, the natural
+  reading of a bit vector, and is recorded as one. With no width, the logical port has no upper
+  bound (6.5.5), so no default is too big for it. Before this, D25 sized the default to the
+  port. That was right while logical ranges were refused, but from step 7g (D26) rtlgen wrote the
+  default's low bits whatever bits the map carried, which is wrong RTL with no error. It also
+  refused a valid default whose upper bits belong to other logical bits. Triglav has no such
+  case.
+- **Considered:**
+  1. Refusing a default on a port map whose logical range does not start at 0: no inference, but
+     it refuses what the reading above settles well enough.
+  2. Bounding the default by the highest bit the map carries: refuses valid defaults whose upper
+     bits belong to other port maps.
+  3. Keeping D25's bound to the port when no width is given. Dropped: a whole-port map with no
+     width now takes the low bits of a default that is too big for the port, by the same rule.
+- **Revisit if:** the IEEE 1685 working group says how a default's bits map to logical bits, or an
+  input sets the abstraction definition's parameters from an `abstractionRef` (refused, D25
+  item 6).

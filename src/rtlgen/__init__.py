@@ -393,7 +393,7 @@ def _check_required_interfaces(linked, instance):
 			raise ValueError(
 				f"bus interface '{bus_interface.name}' of instance '{instance.instance_name}' "
 				"requires a connection (connectionRequired), but no interconnection uses it: "
-				"IEEE 1685-2022 6.7.1.2 makes the design not valid"
+				"IEEE 1685-2022 6.7.1.2 makes the design not valid (SCR 2.15)"
 			)
 
 
@@ -728,7 +728,7 @@ def _ad_hoc_nets(linked):
 		)
 		if len({width for where, bounds, width in shapes}) > 1:
 			raise ValueError(
-				f"{label} joins ports of different widths ({listed}): "
+				f"{label} joins ports of different widths ({listed}), against SCR 6.24: "
 				"take the bits that meet with a partSelect"
 			)
 		if len({bounds[0] > bounds[1] for where, bounds, width in shapes if width > 1}) > 1:
@@ -945,7 +945,8 @@ def _default_value(port, ties):
 	driver = drivers[0]
 	if driver.default_value is None:
 		raise ValueError(
-			f"{ties}, but its driver is a clockDriver or singleShotDriver, not a default value"
+			f"{ties}, but its driver is a clockDriver or singleShotDriver, not a default value "
+			"(SCR 6.25)"
 		)
 	if driver.range is not None or driver.view_refs:
 		raise ValueError(
@@ -1534,13 +1535,14 @@ def _abstraction_port(linked, bus_interface, logical, where):
 	definition = linked.library.get_abstraction_definition(reference.vlnv)
 	if definition is None:
 		raise ValueError(
-			f"{where}, and its abstraction definition {reference.vlnv} is not in the library"
+			f"{where}, and its abstraction definition {reference.vlnv} is not in the library "
+			"(SCR 1.2)"
 		)
 	port = next((p for p in definition.ports if p.logical_name == logical), None)
 	if port is None or port.wire is None:
 		raise ValueError(
 			f"{where}, and abstraction definition {definition.vlnv} has no wire port named "
-			f"'{logical}'"
+			f"'{logical}' (SCR 6.1, 6.13)"
 		)
 	if port.match:
 		raise ValueError(
@@ -1726,7 +1728,9 @@ def _check_port_maps(where, bus_interface, excluded, ports, owner):
 			)
 		port = ports.get(physical)
 		if port is None:
-			raise ValueError(f"{maps} to port '{physical}', which the component does not have")
+			raise ValueError(
+				f"{maps} to port '{physical}', which the component does not have (SCR 2.19)"
+			)
 		_check_name(physical, f"port name '{physical}' of {owner}")
 		if port.wire is None:
 			raise ValueError(
@@ -2330,7 +2334,9 @@ def _sub_design(linked, instance):
 	vlnv = next(iter(designs.values()))
 	design = linked.library.get_design(vlnv)
 	if design is None:
-		raise ValueError(f"{who} instantiates design {vlnv}, which is not in the library")
+		raise ValueError(
+			f"{who} instantiates design {vlnv}, which is not in the library (SCR 1.2, 1.5)"
+		)
 	sub = xactflow.link(design, linked.library, component=component)
 	errors = [d for d in sub.diagnostics if d.severity is xactflow.Severity.ERROR]
 	if errors:
