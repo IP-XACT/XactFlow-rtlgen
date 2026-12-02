@@ -1,0 +1,69 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  release:
+    types: [published]
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.12"]
+    name: python${{ matrix.python-version }}
+    # Pinned: ubuntu-latest (26.04) has no Python 3.9, the lowest version rtlgen supports.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install rtlgen and what the tests use
+        run: pip install -e . pytest xactflow-archidesc==0.4.0
+      - name: Generate the example the tests read (D3, README.md Tests)
+        run: |
+          git clone https://github.com/mtravaillard/example_XactFlow.git ../example_XactFlow
+          git -C ../example_XactFlow checkout 89b719fd0095dce9653787bb8ccf6a1bfb806b7e
+          echo "RTLGEN_EXAMPLE=$(realpath ../example_XactFlow)" >> "$GITHUB_ENV"
+          OUT=$PWD/build/soc_a
+          cd ../example_XactFlow/xml_to_design
+          xactflow archidesc design.py --output "$OUT"
+      - name: Test
+        run: pytest -q
+
+  build:
+    needs: [test]
+    name: Build sdist and wheel
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build
+        run: |
+          python -m pip install build
+          python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/*
+
+  # Publish to PyPI, as xactflow-rtlgen, whenever a GitHub release is published (trusted publishing).
+  publish_pypi:
+    needs: [build]
+    if: github.event_name == 'release'
+    runs-on: ubuntu-24.04
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1

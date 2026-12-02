@@ -29,7 +29,7 @@ standard top of the Triglav SoC and its address-map packages from standard IP-XA
 ## Use
 
 ```bash
-pip install -e .
+pip install xactflow-rtlgen        # or, from a clone: pip install -e .
 xactflow rtl <design.xml> --lib <dir> [--lib <dir> ...] --output <dir>
 ```
 
