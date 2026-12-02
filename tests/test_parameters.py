@@ -1,10 +1,15 @@
 import copy
 
+import ipxact
 import pytest
 import xactflow
 
 
 from rtlgen import _instance_lines
+
+
+def _expression(value):
+	return ipxact.Expression(value=value)
 
 
 def _baudrate(linked):
@@ -75,3 +80,28 @@ def test_value_that_cannot_be_worked_out_is_refused(linked, text):
 	with pytest.raises(ValueError, match="instance 'uart': module parameter 'BAUDRATE'") as caught:
 		_instance_lines(linked)
 	assert isinstance(caught.value.__cause__, xactflow.ExpressionError)
+
+
+# Step 10a (decision 9): a worked-out value wider than 32 bits is sized hex at its own length, as
+# a plain decimal is a 32-bit number in SystemVerilog (IEEE 1800-2017 5.7.1).
+
+@pytest.mark.parametrize(
+	"value, written",
+	[
+		("BAUDRATE * 447392", "4294963200"),  # 32 bits: plain decimal, as before
+		("BAUDRATE * 447393", "33'h100001580"),  # 33 bits
+		("{BAUDRATE, 32'd0}", "46'h258000000000"),  # a concatenation, as a decoder's table is
+	],
+)
+def test_wide_value_is_sized_hex(linked, value, written):
+	overrides = linked.instances["uart"].source.component_ref.config_element_values
+	overrides["BAUDRATE"].value = "32'd9600"  # sized, as a concatenation needs
+	_baudrate(linked).value = _expression(value)
+	assert f"    .BAUDRATE({written})\n" in _instance_lines(linked)
+
+
+def test_negative_wide_value_is_refused(linked):
+	_baudrate(linked).value = _expression("-BAUDRATE * 447393")
+	message = "module parameter 'BAUDRATE' works out to -4294972800: a negative value wider than 32"
+	with pytest.raises(ValueError, match=message):
+		_instance_lines(linked)

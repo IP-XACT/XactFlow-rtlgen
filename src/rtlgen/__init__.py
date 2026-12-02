@@ -902,10 +902,10 @@ def _sized_constant(text, width, resolve, what):
 	return _constant(value, width)
 
 
-def _whole_number(text, resolve, what):
+def _whole_number(text, resolve, what, kind="a tie value"):
 	"""A value worked out with resolve, which must be a whole number of 0 or more. A fill literal
 	('0, '1, 'x, 'z), a real or negative number and one that can't be worked out are refused,
-	each message led by what."""
+	each message led by what and saying what kind of value it is."""
 	if _FILL.search(text):
 		raise ValueError(
 			f"{what}: fill literals ('0, '1, 'x, 'z) are not supported, write the bits as a sized "
@@ -918,9 +918,9 @@ def _whole_number(text, resolve, what):
 			f"{what}, which cannot be worked out: {error}{_package_note(text, resolve)}"
 		) from error
 	if not isinstance(value, int):
-		raise ValueError(f"{what}, which works out to {value!r}: a tie value is a whole number")
+		raise ValueError(f"{what}, which works out to {value!r}: {kind} is a whole number")
 	if value < 0:
-		raise ValueError(f"{what}, which works out to {value}: a tie value can't be negative")
+		raise ValueError(f"{what}, which works out to {value}: {kind} can't be negative")
 	return value
 
 
@@ -2018,7 +2018,7 @@ def _module_parameter_lines(instance, instantiation):
 def _module_parameter_value(parameter, resolve, instance):
 	"""A module parameter's value as written: as it stands when it refers to no parameter, the
 	package name it comes to (_package_value), else worked out by XactFlow's evaluator and
-	written as plain decimal (D7)."""
+	written as _evaluated_text writes it (D7)."""
 	if parameter.usage_type not in ("typed", None):
 		raise ValueError(
 			f"instance '{instance.instance_name}': module parameter '{parameter.name}' has "
@@ -2031,12 +2031,28 @@ def _module_parameter_value(parameter, resolve, instance):
 	if package_value is not None:
 		return package_value
 	try:
-		return str(xactflow.evaluate(parameter, resolve))
+		value = xactflow.evaluate(parameter, resolve)
 	except xactflow.ExpressionError as error:
 		raise ValueError(
 			f"instance '{instance.instance_name}': module parameter '{parameter.name}' "
 			f"('{text}') cannot be worked out: {error}{_package_note(text, resolve)}"
 		) from error
+	return _evaluated_text(value, parameter, instance)
+
+
+def _evaluated_text(value, parameter, instance):
+	"""A module parameter's worked-out value as written: plain decimal (D7), or, for a whole
+	number wider than 32 bits, sized hex at its own bit length (step 10a, decision 9), as a plain
+	decimal is a 32-bit number in SystemVerilog (IEEE 1800-2017 5.7.1). A negative number that
+	wide is refused."""
+	if not isinstance(value, int) or value.bit_length() <= 32:
+		return str(value)
+	if value < 0:
+		raise ValueError(
+			f"instance '{instance.instance_name}': module parameter '{parameter.name}' works out "
+			f"to {value}: a negative value wider than 32 bits is not supported yet"
+		)
+	return f"{value.bit_length()}'h{value:x}"
 
 
 def _package_value(parameter, resolve, instance):
@@ -2363,3 +2379,87 @@ def _module_of(component, instantiation):
 	"""The module a component instantiation names: its moduleName, or the component's VLNV name
 	when it has none, as IEEE 1685-2022 6.15.3.2 f says (step 8a)."""
 	return instantiation.module_name or component.vlnv.name
+
+
+def _windows(linked):
+	"""The address windows of the decoders among a design's instances (step 10b): instance name
+	-> [(bus interface name, base, size)], in design order, and each decoder's windows in its
+	component's bus interface order. A decoder is an instance whose component has a target
+	interface with transparentBridge elements (decision 8): addresses pass through it unchanged
+	(IEEE 1685-2022 6.7.6.2). Its windows are the initiator interfaces those bridges reference,
+	each with its baseAddress, the base, and the range of the address space its addressSpaceRef
+	names, the size (6.7.5.2, 13.5), worked out with the instance's parameter values (_resolver).
+	Refused, naming the instance and the interface: an opaque bridge (a subspaceMap in a memory map
+	of the component), a bridge to an interface that is not an initiator (SCR 3.6), an initiator
+	with no addressSpaceRef or no baseAddress, an addressSpaceRef that names no address space of
+	the component, addressUnitBits other than 8, and a base or range that cannot be worked out,
+	is not a whole number, or is negative (the base) or 0 (the range)."""
+	windows = {}
+	for name, instance in linked.instances.items():
+		component = instance.component
+		where = f"instance '{name}' (component {component.vlnv})"
+		for memory_map in component.memory_maps:
+			for item in memory_map.items:
+				if isinstance(item, ipxact.SubspaceMap):
+					raise ValueError(
+						f"{where}: memory map '{memory_map.name}' maps initiator interface "
+						f"'{item.initiator_ref}' in a subspaceMap, an opaque bridge: only "
+						"transparent bridges are supported"
+					)
+		interfaces = {b.name: b for b in component.bus_interfaces}
+		bridged = {
+			bridge.initiator_ref
+			for bus_interface in component.bus_interfaces
+			if bus_interface.target is not None
+			for bridge in bus_interface.target.transparent_bridges
+		}
+		for reference in sorted(bridged):
+			if reference not in interfaces or interfaces[reference].initiator is None:
+				raise ValueError(
+					f"{where}: a transparentBridge references '{reference}', which is not an "
+					"initiator interface of the component (SCR 3.6)"
+				)
+		if not bridged:
+			continue
+		resolve = _resolver(instance)
+		spaces = {space.name: space for space in component.address_spaces}
+		windows[name] = [
+			_window(where, bus_interface, spaces, resolve)
+			for bus_interface in component.bus_interfaces
+			if bus_interface.name in bridged
+		]
+	return windows
+
+
+def _window(where, bus_interface, spaces, resolve):
+	"""The window of a bridged initiator interface, bus_interface, of a decoder (_windows): its
+	name, base and size."""
+	where = f"{where}: initiator interface '{bus_interface.name}'"
+	initiator = bus_interface.initiator
+	if initiator.address_space_ref is None:
+		raise ValueError(f"{where} is bridged to but has no addressSpaceRef, so no window")
+	if initiator.base_address is None:
+		raise ValueError(f"{where} has no baseAddress, so its window has no start")
+	space = spaces.get(initiator.address_space_ref)
+	if space is None:
+		raise ValueError(
+			f"{where} names address space '{initiator.address_space_ref}', which the component "
+			"does not have"
+		)
+	if space.address_unit_bits is not None:
+		text = space.address_unit_bits.value.strip()
+		what = f"{where}: its address space's addressUnitBits {text}"
+		bits = _whole_number(text, resolve, what, "addressUnitBits")
+		if bits != 8:
+			raise ValueError(
+				f"{where}: its address space '{space.name}' has addressUnitBits {bits}: only 8 is "
+				"supported"
+			)
+	text = initiator.base_address.value.strip()
+	base = _whole_number(text, resolve, f"{where}: its baseAddress {text}", "an address")
+	text = space.range.value.strip()
+	what = f"{where}: the range {text} of address space '{space.name}'"
+	size = _whole_number(text, resolve, what, "a range")
+	if size == 0:
+		raise ValueError(f"{where}: address space '{space.name}' has a range of 0")
+	return bus_interface.name, base, size
