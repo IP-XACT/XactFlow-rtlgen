@@ -82,6 +82,10 @@ def test_default_is_written_in_the_inputs_connection(linked, logical, value, por
 def test_export_writes_the_default_and_leaves_the_other_end_open(library, linked, tmp_path):
 	_unmap(linked, "uart")
 	_default(linked, "0")
+	# PSLVERR is required on a target in the example's APB abstraction: optional here, or
+	# XactFlow (SCR 6.8, from 0.5.1) refuses uart's unmapped PSLVERR before rtlgen runs.
+	wire = _abstraction_port(linked).wire
+	wire.on_target = dataclasses.replace(wire.on_target, presence=ipxact.Presence.OPTIONAL)
 	RtlExporter().export(library, tmp_path)
 	expected = (
 		EXPECTED_SOC_A
