@@ -20,6 +20,18 @@ _NOT_A_PARAMETER = re.compile(
 	r"|\$[A-Za-z_][A-Za-z0-9_$]*"
 )
 
+# A name from a SystemVerilog package, 'pkg::NAME' (IEEE 1800 26.3): not an IP-XACT expression
+# (SCR 5.1), but written as it stands as a module parameter's whole value (step 9a).
+_PACKAGE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*::[A-Za-z_][A-Za-z0-9_$]*")
+
+# A structured port's typeName that rtlgen writes as it stands (step 9b decision 1): a type,
+# '[pkg::]name', then its packed dimensions, '[<number>:<number>]' each, if any.
+_STRUCT_TYPE = re.compile(
+	r"(?P<type>[A-Za-z_][A-Za-z0-9_$]*(?:::[A-Za-z_][A-Za-z0-9_$]*)?)"
+	r"(?P<dimensions>(?:\s*\[\s*\d+\s*:\s*\d+\s*\])*)"
+)
+_DIMENSION = re.compile(r"\[\s*(\d+)\s*:\s*(\d+)\s*\]")
+
 # A SystemVerilog fill literal ('0, '1, 'x, 'z), which a tie value can't have (step 7c
 # decision 7): xactflow works '1 out as 1, not as all ones.
 _FILL = re.compile(r"'[01xXzZ]")
@@ -333,20 +345,25 @@ def _top_slice(port, bits):
 
 def _open_port(instance, port):
 	"""Whether an open port of an instance, one that no connection reaches, is written as
-	'.<port>()' (step 7a). An output or an inout is. A phantom port is left out, as it is not in
-	the module. An input is refused, as it would float, and so are a port that is not a wire
-	port and an array port, which rtlgen can't write yet."""
+	'.<port>()' (step 7a). An output or an inout is, and a structured output (step 9b decision 2).
+	A phantom port is left out, as it is not in the module. An input is refused, as it would
+	float, and so are a transactional port, a structured port rtlgen can't write
+	(_structured_type) and an array port."""
 	where = f"port '{port.name}' of instance '{instance.instance_name}'"
-	if port.wire is None:
-		raise ValueError(
-			f"{where} is not a wire port: transactional and structured ports are not supported yet"
-		)
-	if port.wire.direction is ipxact.Direction.PHANTOM:
+	if port.structured is not None:
+		_structured_type(port, where)
+	elif port.wire is None:
+		raise ValueError(f"{where} is not a wire port: transactional ports are not supported yet")
+	elif port.wire.direction is ipxact.Direction.PHANTOM:
 		return False
 	if port.arrays:
 		raise ValueError(f"{where} is an array: port arrays are not supported yet")
 	_check_name(port.name, f"port name '{port.name}' of instance '{instance.instance_name}'")
-	if port.wire.direction is ipxact.Direction.IN:
+	if port.structured is not None and port.structured.direction is ipxact.Direction.IN:
+		raise ValueError(
+			f"{where} is an input that no connection reaches, so it would float: connect it"
+		)
+	if port.wire is not None and port.wire.direction is ipxact.Direction.IN:
 		raise ValueError(
 			f"{where} is an input that no connection reaches, so it would float: connect it, "
 			"or tie it with an ad hoc connection's tiedValue (a value, 'default' or 'open')"
@@ -374,9 +391,23 @@ def _check_required_interfaces(linked, instance):
 
 
 def _ad_hoc_names(linked):
-	"""The names of the design's ad hoc connections, in design order. linked.ad_hoc_connections
+	"""The names of the design's ad hoc connections, in design order, but for those that reach a
+	structured port, which are _structured_connections' (step 9b). linked.ad_hoc_connections
 	leaves out a connection that reaches no instance port, such as one that ties a top output."""
-	return [connection.name for connection in linked.design.ad_hoc_connections]
+	return [
+		connection.name for connection in linked.design.ad_hoc_connections
+		if not _is_structured(linked, connection.name)
+	]
+
+
+def _is_structured(linked, name):
+	"""Whether an ad hoc connection reaches a structured port, an instance's or a top port."""
+	return any(
+		reference.port.structured is not None for reference in _ad_hoc_references(linked, name)
+	) or any(
+		external.port.structured is not None
+		for external in linked.ad_hoc_external_ports.get(name, [])
+	)
 
 
 def _ad_hoc_references(linked, name):
@@ -562,7 +593,7 @@ def _range_bounds(bounds_range, resolve, where):
 		except xactflow.ExpressionError as error:
 			raise ValueError(
 				f"{where}: the {side} bound of its range, {expression.value}, cannot be worked "
-				f"out: {error}"
+				f"out: {error}{_package_note(expression.value, resolve)}"
 			) from error
 		if not isinstance(value, int) or value < 0:
 			raise ValueError(
@@ -592,7 +623,9 @@ def _ad_hoc_nets(linked):
 	width and bit order. Any mix of directions is accepted (the nets are wires). Every bit of a
 	top output must be reached (step 7e decision 5). A tied connection makes no net (_ties), and
 	a port it ties may be in no other connection (_check_tied_ports). What rtlgen can't write
-	yet is refused in _check_reference and _check_external."""
+	yet is refused in _check_reference and _check_external. A connection that reaches a
+	structured port is _structured_connections' (step 9b): its instance port is connected whole
+	to its top port."""
 	nets = []
 	ports = {}
 	sources = {}
@@ -605,6 +638,7 @@ def _ad_hoc_nets(linked):
 		sources[ad_hoc.name] = ad_hoc
 	_check_overlaps(linked)
 	_check_tied_ports(linked)
+	structured, structured_top = _structured_connections(linked)
 	model = linked.component.model or ipxact.Model()
 	top_resolve = xactflow.parameter_resolver(linked.component.parameters)
 	top_names = {
@@ -732,7 +766,17 @@ def _ad_hoc_nets(linked):
 			for pieces in _top_pieces(linked, interconnection).values():
 				for port, bits, carried in pieces:
 					reached.setdefault(port.name, []).append(bits)
+	for instance, connected in structured.items():
+		for port_name, top_name in connected.items():
+			ports.setdefault(instance, {})[port_name] = {None: top_name}
 	for port in model.ports:
+		if port.structured is not None and port.structured.direction is ipxact.Direction.OUT:
+			if port.name not in structured_top:  # step 9b decision 4
+				raise ValueError(
+					f"top output '{port.name}' of component {linked.component.vlnv} is not reached "
+					"by any connection, so nothing drives it: connect it"
+				)
+			continue
 		if not port.wire or port.wire.direction is not ipxact.Direction.OUT:
 			continue
 		where = f"top output '{port.name}' of component {linked.component.vlnv}"
@@ -854,7 +898,9 @@ def _sized_constant(text, width, resolve, what):
 	try:
 		value = xactflow.evaluate(text, resolve)
 	except xactflow.ExpressionError as error:
-		raise ValueError(f"{what}, which cannot be worked out: {error}") from error
+		raise ValueError(
+			f"{what}, which cannot be worked out: {error}{_package_note(text, resolve)}"
+		) from error
 	if not isinstance(value, int):
 		raise ValueError(f"{what}, which works out to {value!r}: a tie value is a whole number")
 	if value < 0:
@@ -1512,8 +1558,8 @@ def _check_port_maps(where, bus_interface, excluded, ports, owner):
 		_check_name(physical, f"port name '{physical}' of {owner}")
 		if port.wire is None:
 			raise ValueError(
-				f"{maps} to port '{physical}', which is not a wire port: "
-				"transactional and structured ports are not supported yet"
+				f"{maps} to port '{physical}', which is not a wire port: a port map to a "
+				"transactional or structured port is not supported yet"
 			)
 		if port.wire.direction is ipxact.Direction.PHANTOM:
 			raise ValueError(
@@ -1535,7 +1581,7 @@ def _check_reference(connection, reference):
 		raise ValueError(
 			f"ad hoc connection '{connection}' connects port '{reference.port.name}' "
 			f"of instance '{reference.instance.instance_name}', which is "
-			"not a wire port: transactional and structured ports are not supported yet"
+			"not a wire port: transactional ports are not supported yet"
 		)
 	if reference.port.wire.direction is ipxact.Direction.PHANTOM:
 		raise ValueError(
@@ -1563,8 +1609,7 @@ def _check_external(connection, external):
 	where = f"ad hoc connection '{connection}' connects top port '{external.port.name}'"
 	if external.port.wire is None:
 		raise ValueError(
-			f"{where}, which is not a wire port: transactional and structured ports are "
-			"not supported yet"
+			f"{where}, which is not a wire port: transactional ports are not supported yet"
 		)
 	if external.port.wire.direction is ipxact.Direction.PHANTOM:
 		raise ValueError(f"{where}, which is phantom: it is not in the module")
@@ -1573,6 +1618,156 @@ def _check_external(connection, external):
 			f"{where} through a subPortReference: sub-ports of structured ports are not "
 			"supported yet"
 		)
+
+
+def _structured_connections(linked):
+	"""The ad hoc connections that reach a structured port (step 9b): instance name -> {port name
+	-> the top port it is connected to}, and the names of the top ports they reach. Each joins one
+	instance port and one top port, whole and in the same direction, an output with an output or
+	an input with an input (decision 4), and the two must have the same type and packed
+	dimensions (decision 3, _structured_type). The instance port is connected straight to the
+	top port, as a net that reaches a top port is that port (decision 2). Anything else on a
+	structured port is refused, naming the connection: a tie, a part select, a sub-port, a wire
+	port in the connection, other ports, and a port in two connections."""
+	ports = {}
+	reached = set()
+	used = {}  # (instance name, or None for a top port, port name) -> its connection
+	for connection in linked.design.ad_hoc_connections:
+		name = connection.name
+		if not _is_structured(linked, name):
+			continue
+		label = f"ad hoc connection '{name}'"
+		references = _ad_hoc_references(linked, name)
+		externals = linked.ad_hoc_external_ports.get(name, [])
+		ends = [(r.instance.instance_name, r) for r in references] + [(None, e) for e in externals]
+		if connection.tied_value is not None:
+			instance, end = next((i, e) for i, e in ends if e.port.structured is not None)
+			raise ValueError(
+				f"{label} ties {_port_text(instance, end.port.name, None)}, a structured port: "
+				"ties on structured ports are not supported yet, as rtlgen can't size a constant "
+				"for a type it doesn't know"
+			)
+		for instance, end in ends:
+			where = _port_text(instance, end.port.name, None)
+			if end.port.structured is None:
+				raise ValueError(
+					f"{label} joins a structured port with {where}, which is not one: rtlgen can't "
+					"count a structured port's bits, so it can't check the widths"
+				)
+			if instance is not None:
+				_check_name(end.port.name, f"port name '{end.port.name}' of instance '{instance}'")
+			if end.port.arrays:
+				raise ValueError(
+					f"{label} connects {where}, which is an array: port arrays are not supported "
+					"yet"
+				)
+			if end.source.part_select is not None:
+				raise ValueError(
+					f"{label} takes part of {where}, a structured port: only whole structured "
+					"ports are supported yet"
+				)
+			if end.source.sub_port_refs:
+				raise ValueError(
+					f"{label} connects a sub-port of {where} (subPortReference): sub-ports of "
+					"structured ports are not supported yet"
+				)
+			other = used.setdefault((instance, end.port.name), name)
+			if other != name:
+				raise ValueError(
+					f"{where}, a structured port, is in ad hoc connections '{other}' and '{name}': "
+					"a structured port joins one other port only, for now"
+				)
+		if len(references) != 1 or len(externals) != 1:
+			listed = ", ".join(_port_text(instance, end.port.name, None) for instance, end in ends)
+			raise ValueError(
+				f"{label} joins {listed}: structured ports are joined only one instance port with "
+				"one top port, for now"
+			)
+		reference, external = references[0], externals[0]
+		instance = reference.instance.instance_name
+		inner = _port_text(instance, reference.port.name, None)
+		outer = _port_text(None, external.port.name, None)
+		inner_type, inner_shape = _structured_type(reference.port, inner)
+		outer_type, outer_shape = _structured_type(
+			external.port, f"{outer} of component {linked.component.vlnv}"
+		)
+		if inner_shape != outer_shape:
+			raise ValueError(
+				f"{label} joins {inner} ({inner_type}) with {outer} ({outer_type}): structured "
+				"ports join only with the same type and the same packed dimensions, one-element "
+				"ones aside, as rtlgen can't count a type's bits"
+			)
+		directions = (reference.port.structured.direction, external.port.structured.direction)
+		if directions == (ipxact.Direction.OUT, ipxact.Direction.IN):
+			raise ValueError(
+				f"{label} drives top input '{external.port.name}' from instance output "
+				f"{instance}.{reference.port.name}: the input is driven from outside the module"
+			)
+		if directions == (ipxact.Direction.IN, ipxact.Direction.OUT):
+			raise ValueError(
+				f"{label} reaches top output '{external.port.name}', but no output drives it: "
+				f"{instance}.{reference.port.name} is an input"
+			)
+		ports.setdefault(instance, {})[reference.port.name] = external.port.name
+		reached.add(external.port.name)
+	return ports, reached
+
+
+def _structured_type(port, where):
+	"""A structured port's type: its typeName as rtlgen writes it, as it stands, and what decides
+	which ports it joins (step 9b decision 3): the type, '[pkg::]name', with the size and bit
+	order of each packed dimension that has more than one element. Only a packed struct with a
+	direction of in or out, no subPorts and no vectors, and one structPortTypeDef with a typeName
+	of that form and no typeParameters is supported (decision 1): anything else is refused, led
+	by where."""
+	structured = port.structured
+	if structured.struct_type != "struct":
+		raise ValueError(
+			f"{where} is a structured port of kind '{structured.struct_type}': only struct is "
+			"supported yet"
+		)
+	if structured.packed is False:
+		raise ValueError(f"{where} is an unpacked struct: only packed ones are supported yet")
+	if structured.phantom:
+		raise ValueError(f"{where} is phantom: it is not in the module")
+	direction = structured.direction
+	if direction not in (ipxact.Direction.IN, ipxact.Direction.OUT):
+		raise ValueError(
+			f"{where} is a struct with direction "
+			f"'{direction.value if direction else None}': only in and out are supported yet"
+		)
+	if structured.sub_ports:
+		raise ValueError(
+			f"{where} lists its sub-ports (subPorts): structs with sub-ports are not supported yet"
+		)
+	if structured.vectors:
+		raise ValueError(
+			f"{where} has vectors: give a struct's packed dimensions in its typeName, for now"
+		)
+	definitions = structured.struct_port_type_defs
+	if len(definitions) != 1:
+		raise ValueError(
+			f"{where} has {len(definitions)} structPortTypeDefs: only one is supported yet"
+		)
+	definition = definitions[0]
+	if definition.type_parameters:
+		raise ValueError(f"{where} has typeParameters: they are not supported yet")
+	type_name = (definition.type_name or "").strip()
+	match = _STRUCT_TYPE.fullmatch(type_name)
+	if match is None:
+		raise ValueError(
+			f"{where} has typeName '{type_name}': only a type, '[pkg::]name', followed by packed "
+			"dimensions '[<number>:<number>]' is supported yet"
+		)
+	shape = tuple(
+		(abs(left - right) + 1, left > right)
+		for left, right in (
+			(int(left), int(right))
+			for left, right in _DIMENSION.findall(match.group("dimensions"))
+		)
+		if left != right
+	)
+	return type_name, (match.group("type"), shape)
 
 
 def _port_range(port, resolve, owner):
@@ -1592,8 +1787,8 @@ def _port_range(port, resolve, owner):
 		right = xactflow.evaluate(vectors[0].right, resolve)
 	except xactflow.ExpressionError as error:
 		raise ValueError(
-			f"{owner}: the range of port '{port.name}' cannot be "
-			f"worked out: {error}"
+			f"{owner}: the range of port '{port.name}' cannot be worked out: {error}"
+			f"{_package_note(f'{vectors[0].left.value} {vectors[0].right.value}', resolve)}"
 		) from error
 	return (left, right)
 
@@ -1645,8 +1840,9 @@ def _module_parameter_lines(instance, instantiation):
 
 
 def _module_parameter_value(parameter, resolve, instance):
-	"""A module parameter's value as written: as it stands when it refers to no parameter,
-	else worked out by XactFlow's evaluator and written as plain decimal (D7)."""
+	"""A module parameter's value as written: as it stands when it refers to no parameter, the
+	package name it comes to (_package_value), else worked out by XactFlow's evaluator and
+	written as plain decimal (D7)."""
 	if parameter.usage_type not in ("typed", None):
 		raise ValueError(
 			f"instance '{instance.instance_name}': module parameter '{parameter.name}' has "
@@ -1655,13 +1851,88 @@ def _module_parameter_value(parameter, resolve, instance):
 	text = parameter.value.value.strip()
 	if not _IDENTIFIER.search(_NOT_A_PARAMETER.sub(" ", text)):
 		return text
+	package_value = _package_value(parameter, resolve, instance)
+	if package_value is not None:
+		return package_value
 	try:
 		return str(xactflow.evaluate(parameter, resolve))
 	except xactflow.ExpressionError as error:
 		raise ValueError(
 			f"instance '{instance.instance_name}': module parameter '{parameter.name}' "
-			f"('{text}') cannot be worked out: {error}"
+			f"('{text}') cannot be worked out: {error}{_package_note(text, resolve)}"
 		) from error
+
+
+def _package_value(parameter, resolve, instance):
+	"""A module parameter's value when it comes to a name from a SystemVerilog package,
+	'pkg::NAME', written as it stands (step 9a decisions 1 and 2): its own value, or, while the
+	value is exactly one parameter's name, that parameter's value in this design. None when it
+	comes to anything else. Refused when the module parameter or a parameter on the way has a
+	minimum or maximum, which can't be checked against a package name (decision 3)."""
+	limited = []
+	current, names = parameter, []
+	while True:
+		if any(
+			limit is not None
+			for limit in (
+				current.minimum, current.maximum, current.value.minimum, current.value.maximum
+			)
+		):
+			limited.append(current)
+		text = current.value.value.strip()
+		if _PACKAGE_NAME.fullmatch(text):
+			break
+		if not _IDENTIFIER.fullmatch(text) or text in names:
+			return None
+		names.append(text)
+		try:
+			current = resolve(text)
+		except xactflow.ExpressionError:
+			return None
+	if limited:
+		what = (
+			f"module parameter '{parameter.name}'" if limited[0] is parameter
+			else f"parameter '{limited[0].parameter_id}'"
+		)
+		raise ValueError(
+			f"instance '{instance.instance_name}': module parameter '{parameter.name}' comes to "
+			f"'{text}', a name from a SystemVerilog package, but {what} has a minimum or "
+			"maximum, which can't be checked against it"
+		)
+	return text
+
+
+def _package_note(text, resolve):
+	"""For a message about a value that can't be worked out: why, when the value, or a parameter
+	value it refers to, holds a name from a SystemVerilog package (step 9a decision 3); else ''."""
+	name = _package_name(text, resolve, set())
+	if name is None:
+		return ""
+	return (
+		f" ('{name}' is a name from a SystemVerilog package: rtlgen writes one only as the whole "
+		"value of a module parameter)"
+	)
+
+
+def _package_name(text, resolve, seen):
+	"""The first name from a SystemVerilog package in text, or in a parameter value it refers
+	to, followed through resolve; None when there is none."""
+	text = _NOT_A_PARAMETER.sub(" ", text)
+	found = _PACKAGE_NAME.search(text)
+	if found:
+		return found.group()
+	for name in _IDENTIFIER.findall(text):
+		if name in seen:
+			continue
+		seen.add(name)
+		try:
+			value = resolve(name).value.value
+		except xactflow.ExpressionError:
+			continue
+		found = _package_name(value, resolve, seen)
+		if found:
+			return found
+	return None
 
 
 def _module_name(linked):
@@ -1723,9 +1994,11 @@ def _top_port_lines(linked):
 	"""The module header's port lines, '  <direction> wire [<left>:<right>] <name>' (no range for
 	one bit): one for each port of the containing component, connected or not, in its order,
 	with its bounds worked out with the component's parameters and kept as they are (D14). A
-	phantom port is not in the module, so it is left out. A port rtlgen can't declare yet is
-	refused: one that is not a wire port, an array, one with several vectors (in _port_range),
-	or one whose name is not a legal identifier or is an instance's (D16, D17)."""
+	structured port is '  <direction> <typeName> <name>', with no 'wire', so that a type with
+	2-state members can be declared (step 9b decision 2). A phantom port is not in the module, so
+	it is left out. A port rtlgen can't declare yet is refused: a transactional port, a
+	structured port _structured_type refuses, an array, one with several vectors (in
+	_port_range), or one whose name is not a legal identifier or is an instance's (D16, D17)."""
 	component = linked.component
 	model = component.model or ipxact.Model()
 	resolve = xactflow.parameter_resolver(component.parameters)
@@ -1736,12 +2009,14 @@ def _top_port_lines(linked):
 		ipxact.Direction.INOUT: "inout",
 	}
 	for port in model.ports:
-		if port.wire is None:
+		where = f"top port '{port.name}' of component {component.vlnv}"
+		if port.structured is not None:
+			type_name, _ = _structured_type(port, where)
+		elif port.wire is None:
 			raise ValueError(
-				f"top port '{port.name}' of component {component.vlnv} is not a wire port: "
-				"transactional and structured ports are not supported yet"
+				f"{where} is not a wire port: transactional ports are not supported yet"
 			)
-		if port.wire.direction is ipxact.Direction.PHANTOM:
+		elif port.wire.direction is ipxact.Direction.PHANTOM:
 			continue
 		_check_name(port.name, f"top port name '{port.name}' of component {component.vlnv}")
 		if port.name in linked.instances:
@@ -1754,6 +2029,9 @@ def _top_port_lines(linked):
 				f"top port '{port.name}' of component {component.vlnv} is an array: "
 				"port arrays are not supported yet"
 			)
+		if port.structured is not None:
+			lines.append(f"  {dir_kws[port.structured.direction]} {type_name} {port.name}")
+			continue
 		bounds = _port_range(port, resolve, f"component {component.vlnv}")
 		if bounds is None:
 			range_text = ""
