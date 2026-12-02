@@ -1,11 +1,13 @@
 """Step 9b: structured ports, as Triglav has them: a packed struct named by its typeName alone,
-joined whole by an ad hoc connection to a top port of the same type. Each case turns ports of
-the linked example into such ports."""
+joined whole by an ad hoc connection to a top port of the same type; the structured nets between
+instances; and unpacked structs and subPorts, as XactFlow-sv 0.4.1 writes them. Each case turns
+ports of the linked example into such ports."""
 import dataclasses
 import re
 
 import ipxact
 import pytest
+import xactflow
 
 from conftest import xactflow_errors
 from rtlgen import _ad_hoc_nets, _bus_nets, _instance_lines, _module_text, _top_port_lines
@@ -97,16 +99,13 @@ def test_structured_top_input_is_declared_with_its_type(linked):
 	assert "  input pad_pkg::gpio_t uart_rx_i" in _top_port_lines(linked)
 
 
-def _unpacked(structured):
+def _unpacked_with_dimensions(structured):
 	structured.packed = False
+	structured.struct_port_type_defs[0].type_name = "pad_pkg::gpio_t[1:0]"
 
 
 def _phantom(structured):
 	structured.phantom = True
-
-
-def _sub_port(structured):
-	structured.sub_ports = [ipxact.SubPort(name="pe")]
 
 
 def _vector(left="3", right="0"):
@@ -131,11 +130,10 @@ def _type_parameters(structured):
 	[
 		(lambda s: setattr(s, "struct_type", "union"), "of kind 'union': only struct"),
 		(lambda s: setattr(s, "struct_type", "interface"), "of kind 'interface': only struct"),
-		(_unpacked, "is an unpacked struct"),
+		(_unpacked_with_dimensions, "is an unpacked struct with typeName 'pad_pkg::gpio_t[1:0]'"),
 		(_phantom, "is phantom"),
 		(lambda s: setattr(s, "direction", ipxact.Direction.INOUT), "direction 'inout': only in"),
 		(lambda s: setattr(s, "direction", None), "direction 'None': only in"),
-		(_sub_port, "lists its sub-ports (subPorts)"),
 		(_dimensions_twice, "has packed dimensions both in its typeName 'pad_pkg::gpio_t[1:0]'"),
 		(lambda s: setattr(s, "struct_port_type_defs", []), "has 0 structPortTypeDefs"),
 		(_two_definitions, "has 2 structPortTypeDefs"),
@@ -209,8 +207,9 @@ def test_open_structured_input_is_refused(linked):
 
 
 def test_open_structured_port_rtlgen_cant_write_is_refused(linked):
-	_add_port(linked, "uart", "pads_o", OUT).structured.packed = False
-	with pytest.raises(ValueError, match="port 'pads_o' of instance 'uart' is an unpacked struct"):
+	_add_port(linked, "uart", "pads_o", OUT).structured.struct_type = "union"
+	message = "port 'pads_o' of instance 'uart' is a structured port of kind 'union'"
+	with pytest.raises(ValueError, match=message):
 		_instance_lines(linked)
 
 
@@ -589,3 +588,90 @@ def test_net_name_taken_by_a_bus_net_is_refused(linked):
 	message = "bus net 'bus_to_uart_PADDR' of interconnection 'bus_to_uart' has the same name as"
 	with pytest.raises(ValueError, match=re.escape(message + " ad hoc net 'bus_to_uart_PADDR'")):
 		_bus_nets(linked)
+
+
+# Unpacked structs, decision 1: as packed ones, their types compared by XactFlow (SCR 6.50).
+
+def _unpack(*ports):
+	for port in ports:
+		port.structured.packed = False
+
+
+def test_unpacked_top_port_is_declared_with_its_type(linked):
+	_struct_tx(linked)
+	_unpack(_port(linked, "uart", "tx_o"), _top_port(linked, "uart_tx_o"))
+	assert "  output pad_pkg::gpio_t uart_tx_o" in _top_port_lines(linked)
+	assert "    .tx_o(uart_tx_o)" in _instance_lines(linked)
+
+
+def test_unpacked_net_between_instances(linked):
+	_pads(linked, inputs=("cpu", "gpio"))
+	ends = [("uart", "pads_o"), ("cpu", "pads_i"), ("gpio", "pads_i")]
+	_unpack(*(_port(linked, *end) for end in ends))
+	_add_connection(linked, "to_cpu", ("uart", "pads_o"), ("cpu", "pads_i"))
+	_add_connection(linked, "to_gpio", ("uart", "pads_o"), ("gpio", "pads_i"))
+	assert "  pad_pkg::gpio_t to_cpu;\n" in _module_text(linked, "soc_a")
+	_, ports = _ad_hoc_nets(linked)
+	assert ports["uart"]["pads_o"] == ports["cpu"]["pads_i"] == {None: "to_cpu"}
+	assert ports["gpio"]["pads_i"] == {None: "to_cpu"}
+	assert not xactflow_errors(linked)
+
+
+def test_open_unpacked_output_is_left_open(linked):
+	_unpack(_add_port(linked, "uart", "pads_o", OUT))
+	assert "    .pads_o()" in _instance_lines(linked)
+
+
+@pytest.mark.parametrize(
+	"inner, inner_packed",
+	[
+		("pad_pkg::slvs_t", False),  # d): two unpacked types
+		("gpio_t", False),  # d): the same type written differently, as typeName is compared
+		("pad_pkg::gpio_t", True),  # neither c) nor d): packed and unpacked
+	],
+)
+def test_unpacked_ports_that_differ_are_xactflows(linked, inner, inner_packed):  # SCR 6.50
+	_struct_tx(linked, inner, "pad_pkg::gpio_t")
+	_port(linked, "uart", "tx_o").structured.packed = inner_packed
+	_unpack(_top_port(linked, "uart_tx_o"))
+	assert "    .tx_o(uart_tx_o)" in _instance_lines(linked)  # rtlgen leaves it to XactFlow
+	assert "SCR 6.50" in xactflow_errors(linked)
+
+
+def test_unpacked_struct_with_vectors_is_xactflows(linked):  # SCR 6.58, a library check
+	_struct_tx(linked)
+	port = _top_port(linked, "uart_tx_o")
+	_unpack(port)
+	port.structured.vectors = [_vector("7", "0")]
+	assert "SCR 6.58" in {d.rule_id for d in xactflow.SCR.run_single_doc_checks(linked.component)}
+
+
+# Unpacked structs, decision 2: subPorts, the struct's fields, are not needed to write a port.
+
+def _fields(port):
+	"""Give a structured port the subPorts XactFlow-sv 0.4.1 writes for a resolved type: a wire
+	field and a nested struct, both with the port's direction."""
+	direction = port.structured.direction
+	port.structured.sub_ports = [
+		ipxact.SubPort(name="valid", wire=ipxact.WirePort(direction=direction)),
+		ipxact.SubPort(name="inner", structured=ipxact.StructuredPort(
+			struct_type="struct", direction=direction, packed=port.structured.packed,
+			struct_port_type_defs=[ipxact.StructPortTypeDef(type_name="pad_pkg::inner_t")],
+			sub_ports=[ipxact.SubPort(name="data", wire=ipxact.WirePort(
+				direction=direction, vectors=[_vector("31", "0")],
+			))],
+		)),
+	]
+
+
+@pytest.mark.parametrize("packed", [True, False])
+def test_struct_with_sub_ports_is_written_by_its_type(linked, packed):
+	_pads(linked)
+	for instance, name in [("uart", "pads_o"), ("cpu", "pads_i")]:
+		port = _port(linked, instance, name)
+		port.structured.packed = packed
+		if instance == "uart":  # one end only: the other, without them, still joins
+			_fields(port)
+	_add_connection(linked, "c", ("uart", "pads_o"), ("cpu", "pads_i"))
+	assert "  pad_pkg::gpio_t c;\n" in _module_text(linked, "soc_a")
+

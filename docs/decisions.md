@@ -1091,7 +1091,9 @@ interfaces of the top; item 3's default sizing superseded by D36 (2026-12-02)*
 
 ## D32. Structured ports of a packed struct type
 *2026-12-01 · active · amends D13 item 2, D17 items 1 and 2, and D21 item 3, for packed structs;
-item 1's refusal of `vectors` and item 3's limit superseded by D41 (2026-12-02)*
+item 1's refusal of `vectors` and item 3's limit superseded by D41 (2026-12-02); item 1's refusal
+of unpacked structs and `subPorts` superseded, and item 4 limited to packed structs, by D43
+(2026-12-02)*
 
 - **Decision:** a structured port of a SystemVerilog packed struct type is declared with that
   type and connected whole.
@@ -1466,3 +1468,42 @@ item 4 (two drivers); rtlgen requires XactFlow 0.5.1 or later*
 - **Considered:** keeping the three checks as well: checks in two places that drift (D35).
   Dropping them without raising the requirement: wrong RTL with no error on XactFlow 0.5.0.
 - **Revisit if:** the next XactFlow release implements more of the SCRs in `docs/scr-checks.md`.
+
+## D43. Unpacked structs, and structured ports that list their subPorts
+*2026-12-02 · active · supersedes D32 item 1's refusal of unpacked structs and `subPorts`; limits
+D32 item 4 to packed structs*
+
+- **Decision:**
+  1. An unpacked `struct` is written as a packed one (D32, D41): declared with its type and no
+     `wire`, connected whole, to a top port or through a net of its type, with one driver. Its
+     `typeName` is the type alone, `[pkg::]name`: dimensions in it are refused, as only a packed
+     struct has packed dimensions. Whether two unpacked ports may join, and that an unpacked
+     port never joins a packed one, is left to XactFlow (SCR 6.50 c and d), so rtlgen compares
+     only the packed ports of a net (D32 item 4). `vectors` on an unpacked struct are SCR 6.58's,
+     also XactFlow's.
+  2. A structured port that lists its `subPorts`, its fields, is accepted, packed or unpacked,
+     and written by its type as without them: the `subPorts` are not read. A connection to one
+     field (`subPortReference`) is still refused, and so are unions and interfaces.
+- **Why:** XactFlow-sv 0.4.1 (2026-12-02) writes these. A struct typedef it can resolve becomes
+  a packed or unpacked struct, as declared, with its fields as `subPorts`; one it cannot resolve
+  becomes an unpacked struct with only its `typeName`. rtlgen refused both, so designs imported
+  with it stopped. "Unpacked structure ports can only be connected to other structured ports
+  with the same typeName" (6.15.23.2 a, p.147), and `subPorts` is optional (6.15.23.2 d,
+  p.148). SCR 6.50 d asks for the same `typeName`, `typeDefinition` and `typeParameters`, and
+  XactFlow 0.5.1 checks it on every pair of ports in an ad hoc connection; since the same type
+  is transitive, that also covers the nets rtlgen makes from connections that share a port.
+  Checking it again in rtlgen is what D35 rules out. An unpacked struct port and a net of its
+  type are written in the same form as packed ones: `output pkg::t x`, `pkg::t net;`. Verilator
+  (`-Wall`) and slang accept this generated RTL, with one driver, two readers and a 2-state
+  member. The `subPorts` are not needed, as the type, from its package, already gives the
+  fields. Triglav is unchanged: its structured ports are packed and have no `subPorts`.
+- **Considered:**
+  1. Only unpacked ports joined to a top port, as step 9b began: Maxime's designs also join
+     them between instances.
+  2. rtlgen comparing unpacked `typeName`s as well: repeats SCR 6.50 (D35).
+  3. Checking the `subPorts`, for example that both ends list the same fields: repeats SCR 6.50
+     for unpacked structs and SCR 6.24's widths for packed ones (D35).
+  4. Keep refusing `subPorts`: designs would then work only with their types left unresolved,
+     against what XactFlow-sv asks for.
+- **Revisit if:** a design needs a connection to one field (`subPortReference`), a union or an
+  interface, or XactFlow drops SCR 6.50.

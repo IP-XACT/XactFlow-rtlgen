@@ -1854,8 +1854,9 @@ def _structured_connections(linked):
 	share a structured port are one net (structured nets decision 3, as D9 item 2), with one
 	driver, an instance output or a top input, and any number of readers, instance inputs or a
 	top output (decision 1): a net with no driver is refused here, one with two is SCR 6.9's,
-	which XactFlow checks (D42). Every port on a net has the same type and packed dimensions (step
-	9b decision 3, _structured_type). A net that reaches a top port is that port (step 9b
+	which XactFlow checks (D42). Every packed port on a net has the same type and packed
+	dimensions (step 9b decision 3, _structured_type); XactFlow compares unpacked ones (SCR 6.50,
+	unpacked structs decision 1). A net that reaches a top port is that port (step 9b
 	decision 2, as D15); any other is declared with its driver's type, as _wire_line writes it,
 	and named after its first connection in design order. Refused, naming the connection: a tie,
 	a part select, a sub-port, a wire port in the connection, an array port; and for a net: two
@@ -1956,7 +1957,8 @@ def _structured_connections(linked):
 			shapes.append((instance, end, where, written, shape))
 		_, _, first_where, first_written, first_shape = shapes[0]
 		for _, _, where, written, shape in shapes[1:]:
-			if shape != first_shape:
+			# None is an unpacked struct: XactFlow compares it (SCR 6.50), and refuses a mix.
+			if None not in (first_shape, shape) and shape != first_shape:
 				raise ValueError(
 					f"{label} joins {first_where} ({first_written}) with {where} ({written}): "
 					"structured ports join only with the same type and the same packed "
@@ -2014,21 +2016,22 @@ def _structured_connections(linked):
 def _structured_type(port, where, resolve):
 	"""A structured port's type as rtlgen writes it, and what decides which ports it joins (step
 	9b decision 3): the type, '[pkg::]name', with the size and bit order of each packed dimension
-	that has more than one element. Only a packed struct with a direction of in or out, no
-	subPorts, and one structPortTypeDef with a typeName of that form and no typeParameters is
-	supported (decision 1): anything else is refused, led by where. Its packed dimensions are
-	either in its typeName, which is then written as it stands, or in its vectors, worked out with
-	resolve, as XactFlow-sv writes them (structured nets decision 2), and then written after the
-	type: 'pkg::t [7:0][1:0]'. Dimensions in both places are refused: their order would be a
-	guess."""
+	that has more than one element, or None for an unpacked struct, whose ports XactFlow compares
+	(SCR 6.50 d, unpacked structs decision 1). Only a struct with a direction of in or out and one
+	structPortTypeDef with a typeName of that form and no typeParameters is supported (step 9b
+	decision 1, and unpacked structs decision 1): anything else is refused, led by where. Its
+	subPorts, the struct's fields, are not needed to write it, as the type names them (unpacked
+	structs decision 2). A packed struct's packed dimensions are either in its typeName, which is
+	then written as it stands, or in its vectors, worked out with resolve, as XactFlow-sv writes
+	them (structured nets decision 2), and then written after the type: 'pkg::t [7:0][1:0]'.
+	Dimensions in both places are refused: their order would be a guess. An unpacked struct's
+	typeName is the type alone; vectors on it are SCR 6.58's, which XactFlow checks."""
 	structured = port.structured
 	if structured.struct_type != "struct":
 		raise ValueError(
 			f"{where} is a structured port of kind '{structured.struct_type}': only struct is "
 			"supported yet"
 		)
-	if structured.packed is False:
-		raise ValueError(f"{where} is an unpacked struct: only packed ones are supported yet")
 	if structured.phantom:
 		raise ValueError(f"{where} is phantom: it is not in the module")
 	direction = structured.direction
@@ -2036,10 +2039,6 @@ def _structured_type(port, where, resolve):
 		raise ValueError(
 			f"{where} is a struct with direction "
 			f"'{direction.value if direction else None}': only in and out are supported yet"
-		)
-	if structured.sub_ports:
-		raise ValueError(
-			f"{where} lists its sub-ports (subPorts): structs with sub-ports are not supported yet"
 		)
 	definitions = structured.struct_port_type_defs
 	if len(definitions) != 1:
@@ -2059,6 +2058,13 @@ def _structured_type(port, where, resolve):
 	dimensions = [
 		(int(left), int(right)) for left, right in _DIMENSION.findall(match.group("dimensions"))
 	]
+	if structured.packed is False:
+		if dimensions:
+			raise ValueError(
+				f"{where} is an unpacked struct with typeName '{type_name}': only a packed struct "
+				"has packed dimensions, so give the type alone, '[pkg::]name'"
+			)
+		return type_name, None
 	written = type_name
 	if structured.vectors:
 		if dimensions:
