@@ -45,6 +45,8 @@ xactflow archidesc design.py --lib <dir> [--lib <dir> ...] --then rtl --output <
 Since XactFlow 0.5.0 this also writes the importer's IP-XACT XML into the same folder; add
 `--no-xml` to get `<module>.sv` only.
 
+A design that breaks an IEEE 1685-2022 rule XactFlow checks is refused by XactFlow before rtlgen
+runs; rtlgen needs XactFlow 0.5.1 or later for that (`docs/scr-checks.md`, D42). On top of that,
 rtlgen refuses, with a message, anything it does not handle yet (see `docs/decisions.md`):
 
 - options, design configurations, a library that reports errors, a design that does not link, a
@@ -68,16 +70,16 @@ rtlgen refuses, with a message, anything it does not handle yet (see `docs/decis
   named like an instance;
 - a structured port it cannot write: anything but a packed struct `in` or `out` with no
   sub-ports and one type definition named `[pkg::]name`, its packed dimensions in the `typeName`
-  or in `vectors` but not both; a net of structured ports with no driver or more than one, with
-  two top ports or ports of different types or dimensions, or with a tie, a part select, a
-  sub-port or a wire port; a structured input that nothing reaches;
+  or in `vectors` but not both; a net of structured ports with no driver, with two top ports or
+  ports of different types or dimensions, or with a tie, a part select, a sub-port or a wire
+  port; a structured input that nothing reaches;
 - an instance port it cannot leave open: an input that nothing reaches, or bits of one, and a
   bus interface with `connectionRequired` that no interconnection uses;
-- an ad hoc connection it cannot wire yet: whole ports of different widths, opposite bit orders,
-  a phantom, array or transactional port, a sub-port, a part select it cannot take (indices,
-  outside the port, against it, partly overlapping another), a net that joins two top ports or
-  slices, an instance output driving a top input, a top output or bits of one that nothing
-  drives, or a connection name that clashes with an instance or a top port or is used twice;
+- an ad hoc connection it cannot wire yet: ports of opposite bit orders, a phantom, array or
+  transactional port, a sub-port, a part select it cannot take (indices, outside the port,
+  against it, partly overlapping another), a net that joins two top ports or slices, an instance
+  output driving a top input, a top output or bits of one that nothing drives, or a connection
+  name that clashes with an instance or a top port or is used twice;
 - a tie-off it cannot write: a value on an instance output or `inout` or on a top input or
   `inout`, `default` on a port with no default value or on part of a port, a value that does
   not fit the port or cannot be worked out, or a tied port in another connection;

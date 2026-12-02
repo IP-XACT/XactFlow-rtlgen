@@ -7,6 +7,7 @@ import re
 import ipxact
 import pytest
 
+from conftest import xactflow_errors
 from rtlgen import _ad_hoc_nets, _bus_nets, _instance_lines, _module_text, _top_port_lines
 
 IRQ = "uart_irq_o_to_cpu_irq_i"
@@ -355,12 +356,9 @@ def test_connections_sharing_a_port_are_one_net(linked):  # here with two driver
 	_struct_tx(linked)
 	_struct(_port(linked, "uart", "rx_i"), direction=OUT)
 	linked.ad_hoc_external_ports[RX] = list(linked.ad_hoc_external_ports[TX])
-	message = (
-		f"the net of ad hoc connections '{TX}', '{RX}' (one net: they share a port) has 2 "
-		"drivers, uart.tx_o, uart.rx_i: a net takes one output (SCR 6.9)"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_ad_hoc_nets(linked)
+	_, ports = _ad_hoc_nets(linked)
+	assert ports["uart"]["tx_o"] == ports["uart"]["rx_i"] == {None: "uart_tx_o"}
+	assert "SCR 6.9" in xactflow_errors(linked)  # two drivers: XactFlow's, from 0.5.1 (D42)
 
 
 @pytest.mark.parametrize("direction, readers", [(IN, ["cpu"]), (OUT, None)])
@@ -373,13 +371,8 @@ def test_structured_fan_out(linked, direction, readers):  # one connection with 
 	)
 	if readers:  # the net reaches top output uart_tx_o, so it is that port (D15)
 		assert "    .pads_i(uart_tx_o)" in _instance_lines(linked)
-	else:
-		message = (
-			f"the net of ad hoc connection '{TX}' has 2 drivers, uart.tx_o, cpu.pads_i: a net "
-			"takes one output (SCR 6.9)"
-		)
-		with pytest.raises(ValueError, match=re.escape(message)):
-			_ad_hoc_nets(linked)
+	else:  # two drivers: XactFlow's, from 0.5.1 (D42)
+		assert "SCR 6.9" in xactflow_errors(linked)
 
 
 def test_structured_output_alone_in_a_connection_is_a_net(linked):  # as D9 for wire ports
@@ -404,14 +397,10 @@ def test_structured_port_joined_to_two_top_ports_is_refused(linked):
 		_ad_hoc_nets(linked)
 
 
-def test_instance_output_on_a_top_input_is_refused(linked):
+def test_instance_output_on_a_top_input_is_xactflows(linked):  # two drivers: SCR 6.9 (D42)
 	_struct_tx(linked)
 	_top_port(linked, "uart_tx_o").structured.direction = IN
-	message = (
-		f"ad hoc connection '{TX}' drives top input 'uart_tx_o' from instance output uart.tx_o"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_ad_hoc_nets(linked)
+	assert "SCR 6.9" in xactflow_errors(linked)
 
 
 def test_instance_input_on_a_top_output_is_refused(linked):
@@ -548,22 +537,23 @@ def test_net_driven_by_a_top_input_is_that_port(linked):
 	assert "    .rx_i(uart_rx_i)" in lines and "    .pads_i(uart_rx_i)" in lines
 
 
-@pytest.mark.parametrize(
-	"directions, message",
-	[
-		((IN, IN), "the net of ad hoc connection 'c' has no driver: uart.pads_o, cpu.pads_i are "
-			"all inputs, and one output must drive it"),
-		((OUT, OUT), "the net of ad hoc connection 'c' has 2 drivers, uart.pads_o, cpu.pads_i: a "
-			"net takes one output (SCR 6.9)"),
-	],
-)
-def test_net_without_exactly_one_driver_is_refused(linked, directions, message):
+def test_net_without_a_driver_is_refused(linked):
 	_pads(linked)
-	_port(linked, "uart", "pads_o").structured.direction = directions[0]
-	_port(linked, "cpu", "pads_i").structured.direction = directions[1]
+	_port(linked, "uart", "pads_o").structured.direction = IN
 	_add_connection(linked, "c", ("uart", "pads_o"), ("cpu", "pads_i"))
+	message = (
+		"the net of ad hoc connection 'c' has no driver: uart.pads_o, cpu.pads_i are all inputs, "
+		"and one output must drive it"
+	)
 	with pytest.raises(ValueError, match=re.escape(message)):
 		_ad_hoc_nets(linked)
+
+
+def test_net_with_two_drivers_is_xactflows(linked):  # SCR 6.9, from XactFlow 0.5.1 (D42)
+	_pads(linked)
+	_port(linked, "cpu", "pads_i").structured.direction = OUT
+	_add_connection(linked, "c", ("uart", "pads_o"), ("cpu", "pads_i"))
+	assert "SCR 6.9" in xactflow_errors(linked)
 
 
 def test_net_of_different_types_is_refused(linked):

@@ -674,20 +674,20 @@ def _overlaps(first, second):
 
 
 def _ad_hoc_nets(linked):
-	"""The ad hoc nets (steps 4 and 5): the (net name, width) of each net to declare as a wire,
-	in design order, and instance name -> {port name -> {bits -> net name}}, with bits None for
-	the whole port (_selection). Connections that share a port at the same bits are one net
+	"""The ad hoc nets (steps 4 and 5): the (net name, width) of each net to declare as a wire, in
+	design order, and instance name -> {port name -> {bits -> net name}}, with bits None for the
+	whole port (_selection). Connections that share a port at the same bits are one net
 	(_ad_hoc_groups), and bits that partly overlap are refused (_check_overlaps); a port listed
 	twice is written once. A net that reaches a top port is that port, or the slice of it the
 	connection selects (step 7e decision 1, _top_slice): it is not declared, as the module header
 	declares the port. A net that reaches two top ports, or two slices, is refused. Any other net
-	is named after its first connection in design order. The ports on a net must have the same
-	width and bit order. Any mix of directions is accepted (the nets are wires). Every bit of a
-	top output must be reached (step 7e decision 5). A tied connection makes no net (_ties), and
-	a port it ties may be in no other connection (_check_tied_ports). What rtlgen can't write
-	yet is refused in _check_reference and _check_external. A connection that reaches a
-	structured port is _structured_connections' (step 9b): its instance port is connected whole
-	to its top port."""
+	is named after its first connection in design order. The ports on a net must have the same bit
+	order; the same width is SCR 6.24, which XactFlow checks (D42). Any mix of directions is
+	accepted (the nets are wires). Every bit of a top output must be reached (step 7e decision 5).
+	A tied connection makes no net (_ties), and a port it ties may be in no other connection
+	(_check_tied_ports). What rtlgen can't write yet is refused in _check_reference and
+	_check_external. A connection that reaches a structured port is _structured_connections' (step
+	9b): its instance port is connected whole to its top port."""
 	nets = []
 	ports = {}
 	sources = {}
@@ -781,11 +781,6 @@ def _ad_hoc_nets(linked):
 			f"{where} " + (f"[{bounds[0]}:{bounds[1]}]" if bounds else "1 bit")
 			for where, bounds, width in shapes
 		)
-		if len({width for where, bounds, width in shapes}) > 1:
-			raise ValueError(
-				f"{label} joins ports of different widths ({listed}), against SCR 6.24: "
-				"take the bits that meet with a partSelect"
-			)
 		if len({bounds[0] > bounds[1] for where, bounds, width in shapes if width > 1}) > 1:
 			raise ValueError(
 				f"{label} joins ports with opposite bit orders ({listed}): "
@@ -1593,11 +1588,12 @@ def _abstraction_port(linked, bus_interface, logical, where):
 			f"{where}, and its abstraction definition {reference.vlnv} is not in the library "
 			"(SCR 1.2)"
 		)
-	port = next((p for p in definition.ports if p.logical_name == logical), None)
-	if port is None or port.wire is None:
+	# A logical port that the definition does not define is SCR 6.1's, which XactFlow checks (D42).
+	port = next(p for p in definition.ports if p.logical_name == logical)
+	if port.wire is None:
 		raise ValueError(
-			f"{where}, and abstraction definition {definition.vlnv} has no wire port named "
-			f"'{logical}' (SCR 6.1, 6.13)"
+			f"{where}, and abstraction definition {definition.vlnv} defines '{logical}' as a "
+			"transactional port, not a wire port (SCR 6.13)"
 		)
 	if port.match:
 		raise ValueError(
@@ -1855,15 +1851,16 @@ def _structured_connections(linked):
 	"""The ad hoc connections that reach a structured port (step 9b, structured nets): instance
 	name -> {port name -> the net or top port it is connected to}, the names of the top ports
 	they reach, and the (net name, type) of each net to declare, in design order. Connections that
-	share a structured port are one net (structured nets decision 3, as D9 item 2), with exactly
-	one driver, an instance output or a top input, and any number of readers, instance inputs or
-	a top output (decision 1). Every port on a net has the same type and packed dimensions (step
+	share a structured port are one net (structured nets decision 3, as D9 item 2), with one
+	driver, an instance output or a top input, and any number of readers, instance inputs or a
+	top output (decision 1): a net with no driver is refused here, one with two is SCR 6.9's,
+	which XactFlow checks (D42). Every port on a net has the same type and packed dimensions (step
 	9b decision 3, _structured_type). A net that reaches a top port is that port (step 9b
 	decision 2, as D15); any other is declared with its driver's type, as _wire_line writes it,
 	and named after its first connection in design order. Refused, naming the connection: a tie,
 	a part select, a sub-port, a wire port in the connection, an array port; and for a net: two
-	top ports, no driver or two, different types, and a name that is not an identifier or is a
-	top port's or an instance's."""
+	top ports, no driver, different types, and a name that is not an identifier or is a top
+	port's or an instance's."""
 	model = linked.component.model or ipxact.Model()
 	top_names = {
 		port.name for port in model.ports
@@ -1980,12 +1977,6 @@ def _structured_connections(linked):
 			if instance is not None and end.port.structured.direction is ipxact.Direction.IN
 		]
 		top = next((end.port for instance, end, *_ in shapes if instance is None), None)
-		if top is not None and top.structured.direction is ipxact.Direction.IN and outputs:
-			raise ValueError(
-				f"{label} drives top input '{top.name}' from instance output "
-				f"{', '.join(where for where, written in outputs)}: the input is driven from "
-				"outside the module"
-			)
 		if top is not None and top.structured.direction is ipxact.Direction.OUT and not outputs:
 			raise ValueError(
 				f"{label} reaches top output '{top.name}', but no output drives it: "
@@ -1996,12 +1987,6 @@ def _structured_connections(linked):
 				f"the net of {label} has no driver: {', '.join(inputs)} "
 				f"{'is an input' if len(inputs) == 1 else 'are all inputs'}, and one output must "
 				"drive it"
-			)
-		if len(outputs) > 1:
-			raise ValueError(
-				f"the net of {label} has {len(outputs)} drivers, "
-				f"{', '.join(where for where, written in outputs)}: a net takes one output "
-				"(SCR 6.9)"
 			)
 		if top is not None:
 			net = top.name

@@ -370,7 +370,8 @@ bits since D23 (2026-11-27)*
 
 ## D12. Ports on a net have the same width and bit order
 *2026-11-24 · active · extended to top ports by D16 (2026-11-25), to bus nets by D19 (2026-11-26);
-item 3 superseded by D23 (2026-11-27); items 3 and 4 on bus nets by D26 (2026-11-30)*
+item 3 superseded by D23 (2026-11-27); items 3 and 4 on bus nets by D26 (2026-11-30); the width
+check on ad hoc nets left to XactFlow by D42 (2026-12-02)*
 
 - **Decision:** all ports on a net must have the same width and the same bit order. The net is
   declared `[W-1:0]`, or with no range for one bit.
@@ -1386,7 +1387,8 @@ same for top outputs in D30 item 3*
 
 ## D41. Structured nets between instances, and packed dimensions in vectors
 *2026-12-02 · active · supersedes D32 item 1's refusal of `vectors` and item 3's limit to one
-instance port and one top port*
+instance port and one top port; item 4's refusal of two drivers left to XactFlow by D42
+(2026-12-02)*
 
 - **Decision:** structured ports, as D32 accepts them, may also be joined between instances, and
   may give their packed dimensions in `vectors`.
@@ -1432,3 +1434,35 @@ instance port and one top port*
   definitions), so that D32 item 4's rule could become SCR 6.24's; XactFlow's SCR 6.9 covers
   structured nets, so that the two-driver check goes (D35); or a real input needs `inout`
   structured ports, ties, part selects, or a net between two top ports.
+
+## D42. XactFlow 0.5.1 takes over three checks
+*2026-12-02 · active · applies D35 to XactFlow 0.5.1; changes D12 (widths on ad hoc nets) and D41
+item 4 (two drivers); rtlgen requires XactFlow 0.5.1 or later*
+
+- **Decision:** rtlgen requires `xactflow>=0.5.1` and no longer checks what that release's SCRs
+  check:
+  1. an ad hoc net that joins ports of different widths (SCR 6.24);
+  2. a port map naming a logical port that the abstraction definition does not define (SCR 6.1).
+     A logical port that the definition defines as transactional is still refused by rtlgen, as
+     SCR 6.13 is not implemented yet;
+  3. a structured net with more than one driver, an instance output on a top input included (SCR
+     6.9).
+
+  Such a design is refused by XactFlow's `link()`, which rtlgen runs first (D34 for the library,
+  and the link's errors at every level), with XactFlow's message.
+- **Why:** D35. XactFlow 0.5.1 implements SCR 6.1 to 6.9, 6.12, 6.19, 6.22, 6.24, 6.50 and 6.57
+  to 6.59. Each of the three was checked as `docs/scr-checks.md` asks: XactFlow's check reaches
+  the same documents (the instances' components and the component that holds the design, and
+  every level, as rtlgen links each sub-design through XactFlow) and the same values (SCR 6.24
+  works out widths with the design's parameter values for each instance, and with the
+  component's own for the top). SCR 6.9's equivalence classes follow whole port references, and
+  rtlgen joins structured ports only whole. The tests that refused these inputs now assert that
+  XactFlow reports them. With an older XactFlow these inputs would pass silently, hence the
+  requirement.
+- **What stays rtlgen's:** D32 item 4's rule of the same type and dimensions, as SCR 6.24 cannot
+  count the bits of a structured port with no sub-ports and SCR 6.50 joins packed structs of any
+  type; the direction checks on wire and bus nets, which also refuse valid input or follow part
+  selects that SCR 6.9's classes leave out; the bit-order check (D12).
+- **Considered:** keeping the three checks as well: checks in two places that drift (D35).
+  Dropping them without raising the requirement: wrong RTL with no error on XactFlow 0.5.0.
+- **Revisit if:** the next XactFlow release implements more of the SCRs in `docs/scr-checks.md`.

@@ -3,6 +3,7 @@ import dataclasses
 import ipxact
 import pytest
 
+from conftest import xactflow_errors
 from rtlgen import RtlExporter, _ad_hoc_groups, _ad_hoc_nets, _instance_lines
 
 
@@ -52,14 +53,17 @@ def test_net_takes_the_ports_width(linked, uart, cpu):
 	assert ("uart_irq_o_to_cpu_irq_i", 8) in nets
 
 
-@pytest.mark.parametrize(
-	"cpu, message", [(("3", "0"), "different widths"), (("0", "7"), "opposite bit orders")]
-)
-def test_ports_that_do_not_match_are_refused(linked, cpu, message):
+def test_ports_of_opposite_bit_orders_are_refused(linked):
 	_set_range(linked, "uart", "irq_o", "7", "0")
-	_set_range(linked, "cpu", "irq_i", *cpu)
-	with pytest.raises(ValueError, match=message):
+	_set_range(linked, "cpu", "irq_i", "0", "7")
+	with pytest.raises(ValueError, match="opposite bit orders"):
 		_ad_hoc_nets(linked)
+
+
+def test_ports_of_different_widths_are_xactflows(linked):  # SCR 6.24, since XactFlow 0.5.1 (D42)
+	_set_range(linked, "uart", "irq_o", "7", "0")
+	_set_range(linked, "cpu", "irq_i", "3", "0")
+	assert "SCR 6.24" in xactflow_errors(linked)
 
 
 def test_wide_net_is_declared_with_its_range(library, linked, tmp_path):
@@ -195,6 +199,7 @@ def test_two_connections_with_one_name_are_refused(linked):
 def test_merged_net_names_all_its_connections(linked):
 	linked.ad_hoc_connections[DEBUG].append(_reference(linked, IRQ, "irq_i"))
 	_set_range(linked, "uart", "irq_o", "7", "0")
+	_set_range(linked, "cpu", "irq_i", "0", "7")
 	with pytest.raises(ValueError, match=f"^ad hoc connections '{IRQ}', '{DEBUG}' "):
 		_ad_hoc_nets(linked)
 

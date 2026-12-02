@@ -273,3 +273,13 @@ def linked(library):
 	"""The soc_a design linked against the example's library, fresh for each test."""
 	design = next(library.targets(ipxact.Design))
 	return xactflow.link(design, library)
+
+
+def xactflow_errors(linked):
+	"""The SCRs that XactFlow reports as errors for a linked design as it now stands, from the
+	checks that need the whole design. What rtlgen leaves to XactFlow (D35, D42) is refused
+	there, in link(), before rtlgen runs."""
+	return {
+		d.rule_id for d in xactflow.SCR.run_post_config_checks(linked)
+		if d.severity is xactflow.Severity.ERROR
+	}

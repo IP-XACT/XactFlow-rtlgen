@@ -8,7 +8,7 @@ import re
 import ipxact
 import pytest
 
-from conftest import EXPECTED_SOC_A
+from conftest import EXPECTED_SOC_A, xactflow_errors
 from rtlgen import RtlExporter, _bus_nets, _instance_lines
 
 ENDS = {"bus": 0, "uart": 1}  # the ends of bus_to_uart
@@ -187,8 +187,9 @@ def test_default_takes_the_abstraction_definitions_parameters(linked):  # E.3.7
 			"sets parameter values of abstraction definition example.org:bus:apb4_rtl:1.0",
 		),
 		(
-			lambda linked: setattr(_abstraction_port(linked), "logical_name", "PSLVERR_X"),
-			"abstraction definition example.org:bus:apb4_rtl:1.0 has no wire port named 'PSLVERR'",
+			lambda linked: setattr(_abstraction_port(linked), "wire", None),
+			"abstraction definition example.org:bus:apb4_rtl:1.0 defines 'PSLVERR' as a "
+			"transactional port, not a wire port (SCR 6.13)",
 		),
 		(
 			lambda linked: setattr(
@@ -306,3 +307,9 @@ def test_width_rtlgen_cant_work_out_is_refused(linked, width, message):
 	what = f"and the width of logical port 'PSLVERR' is {width}"
 	with pytest.raises(ValueError, match=re.escape(what) + ".*" + re.escape(message)):
 		_bus_nets(linked)
+
+
+def test_logical_port_the_definition_does_not_define_is_xactflows(linked):  # SCR 6.1 (D42)
+	_unmap(linked, "uart")
+	_abstraction_port(linked).logical_name = "PSLVERR_X"
+	assert "SCR 6.1" in xactflow_errors(linked)

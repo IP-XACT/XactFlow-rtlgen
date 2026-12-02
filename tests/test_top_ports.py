@@ -1,7 +1,7 @@
 import ipxact
 import pytest
 
-from conftest import EXPECTED_SOC_A
+from conftest import EXPECTED_SOC_A, xactflow_errors
 from rtlgen import RtlExporter, _ad_hoc_nets, _top_port_lines
 
 
@@ -85,14 +85,15 @@ def test_module_without_ports_has_no_parentheses(library, linked, tmp_path):  # 
 	assert "\nmodule soc_a;\n" in (tmp_path / "soc_a.sv").read_text()
 
 
-@pytest.mark.parametrize(
-	"left, right, message",
-	[("7", "0", "different widths"), ("0", "15", "opposite bit orders")],
-)
-def test_top_port_that_does_not_match_its_net_is_refused(linked, left, right, message):
-	_top_port(linked, "gpio_i").wire.vectors = [_vector(left, right)]
-	with pytest.raises(ValueError, match=f"{message} .*top port gpio_i \\[{left}:{right}\\]"):
+def test_top_port_of_the_opposite_bit_order_is_refused(linked):
+	_top_port(linked, "gpio_i").wire.vectors = [_vector("0", "15")]
+	with pytest.raises(ValueError, match="opposite bit orders .*top port gpio_i \\[0:15\\]"):
 		_ad_hoc_nets(linked)
+
+
+def test_top_port_of_another_width_is_xactflows(linked):  # SCR 6.24, from XactFlow 0.5.1 (D42)
+	_top_port(linked, "gpio_i").wire.vectors = [_vector("7", "0")]
+	assert "SCR 6.24" in xactflow_errors(linked)
 
 
 def test_top_port_with_other_bound_of_the_same_width_is_accepted(linked):
