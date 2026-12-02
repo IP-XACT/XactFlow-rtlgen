@@ -65,3 +65,35 @@ def test_link_errors_are_refused(example, tmp_path):
 	with pytest.raises(ValueError, match="does not link: componentInstance 'cpu'"):
 		RtlExporter().export(library, tmp_path)
 	assert list(tmp_path.iterdir()) == []
+
+
+def _component_copy(library, name):
+	"""A copy of one of the example's components, renamed so the design does not use it."""
+	component = copy.deepcopy(next(library.documents(ipxact.Component)))
+	component.vlnv = ipxact.VLNV("example.org", "component", name, "1.0")
+	return component
+
+
+def test_library_errors_are_refused(library, tmp_path):
+	component = next(library.documents(ipxact.Component))
+	assert not library.add(copy.deepcopy(component))  # SCR 1.1: an ERROR in library.diagnostics
+	with pytest.raises(ValueError, match=f"the library has errors: duplicate VLNV {component.vlnv}"):
+		RtlExporter().export(library, tmp_path)
+	assert list(tmp_path.iterdir()) == []
+
+
+def test_library_errors_the_design_does_not_use_are_refused(library, tmp_path):
+	"""The whole library is checked, as the xactflow CLI does (step 9d)."""
+	assert library.add(_component_copy(library, "unused"))
+	assert not library.add(_component_copy(library, "unused"))
+	with pytest.raises(ValueError, match="the library has errors: duplicate VLNV .*unused"):
+		RtlExporter().export(library, tmp_path)
+	assert list(tmp_path.iterdir()) == []
+
+
+def test_library_warnings_are_accepted(library, tmp_path):
+	library.diagnostics.append(
+		xactflow.Diagnostic("a warning", xactflow.Severity.WARNING, "somewhere")
+	)
+	RtlExporter().export(library, tmp_path)
+	assert (tmp_path / "soc_a.sv").read_text() == EXPECTED_SOC_A

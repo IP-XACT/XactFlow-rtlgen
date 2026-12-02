@@ -58,6 +58,13 @@ class RtlExporter(xactflow.Exporter):
 		if next(library.targets(ipxact.DesignConfiguration), None) is not None:
 			raise ValueError("design configurations are not supported yet")
 
+		errors = [d for d in library.diagnostics if d.severity is xactflow.Severity.ERROR]
+		if errors:  # anywhere in the library, as the xactflow CLI refuses (step 9d)
+			raise ValueError(
+				"the library has errors: "
+				+ "; ".join(f"{d.message} ({d.location})" for d in errors)
+			)
+
 		linked = xactflow.link(design, library)
 		errors = [d for d in linked.diagnostics if d.severity is xactflow.Severity.ERROR]
 		if errors:
@@ -940,15 +947,24 @@ def _default_value(port, ties):
 def _assign_lines(linked):
 	"""'  assign <top output> = <constant>;' for each top output tied to a value, in design order,
 	then a blank line; nothing when there is none (step 7c decision 3). Then the same for each top
-	output that takes its logical port's default through a hierInterface (step 8c, _hier_wiring)."""
+	output that takes its logical port's default through a hierInterface (step 8c, _hier_wiring),
+	and '  assign <net> = <bus net>;' for each net that an output shares with a bus net it is
+	connected to (step 9c, _bus_wiring)."""
 	_, assigns = _ties(linked)
 	_, defaults = _hier_wiring(linked)
-	assigns = {**assigns, **defaults}
+	_, _, shared = _bus_wiring(linked)
+	assigns = {**assigns, **defaults, **shared}
 	lines = "".join(f"  assign {port} = {constant};\n" for port, constant in assigns.items())
 	return lines + "\n" if lines else ""
 
 
 def _bus_nets(linked):
+	"""The bus nets and what instance ports they reach, as _bus_wiring gives them."""
+	groups, ports, _ = _bus_wiring(linked)
+	return groups, ports
+
+
+def _bus_wiring(linked):
 	"""The bus nets (steps 6, 7f, 7g): for each interconnection in design order, (its name,
 	[(net name, width), ...]), and instance name -> {port name -> {bits -> expression}}, with
 	bits None for the whole port or the (left, right) a port map's partSelect selects, and the
@@ -959,11 +975,14 @@ def _bus_nets(linked):
 	carries (_net_slice). A logical port that only one end maps makes no net: its input may take
 	the abstraction definition's default value (step 7f, _one_end_default). The checks are D19's
 	(_check_bus_bits, _add_bus_piece); what rtlgen can't wire yet is refused here and in
-	_check_interconnection, _check_port_maps and _port_map_pieces (D20)."""
+	_check_interconnection, _check_port_maps and _port_map_pieces (D20). Also, for an output
+	that other nets share (step 9c, _add_net_piece), net -> what drives it, for each assign to
+	write."""
 	groups = []
 	ports = {}
 	owners = {}
-	ad_hoc, _ = _ad_hoc_nets(linked)
+	shared = ({}, {}, _ad_hoc_drivers(linked))
+	ad_hoc, ad_hoc_ports = _ad_hoc_nets(linked)
 	model = linked.component.model or ipxact.Model()
 	taken = {
 		port.name: f"top port '{port.name}'" for port in model.ports
@@ -1026,12 +1045,117 @@ def _bus_nets(linked):
 			for end, pieces in sides:
 				for piece in pieces:
 					expression = _net_slice(net, piece[2], high)
-					_add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what)
+					_add_net_piece(
+						ports, owners, ad_hoc_bits, ad_hoc_ports, tied, shared, end, piece, net,
+						expression, what,
+					)
 		groups.append((interconnection.name, nets))
 	connections, _ = _hier_wiring(linked)
 	for end, piece, expression, what in connections:
 		_add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what)
-	return groups, ports
+	_, assigns, _ = shared
+	return groups, ports, assigns
+
+
+def _add_net_piece(
+	ports, owners, ad_hoc_bits, ad_hoc_ports, tied, shared, end, piece, net, expression, what
+):
+	"""Connect a piece of an instance port to its slice of bus net net, expression, as
+	_add_bus_piece does, but for an output that other nets share (step 9c): the output is
+	connected to the first bus net it is on, in design order, and every other net it is on is
+	driven from that one by an assign, in shared (decision 1). Another bus net takes the whole
+	of the first one, for the same bits of the port, which must be the whole of both nets
+	(decision 2). An ad hoc net takes the bits of the bus net that its connection takes of the
+	port, and must have no other driver (decision 3, SCR 6.9). Those bits lie inside the bus
+	piece, which the port's connection writes, as _port_connections places bus pieces after ad
+	hoc ones. Refused: an output that is only part of a net it shares. An input or an
+	inout is placed as before, so one on several nets is refused in _add_bus_piece, as are other
+	overlaps."""
+	homes, assigns, drivers = shared
+	instance = end.instance.instance_name
+	port, bits, carried = piece
+	if port.wire.direction is not ipxact.Direction.OUT:
+		_add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what)
+		return
+	where = _port_text(instance, port.name, bits)
+	verb = "is" if bits is None else "are"
+	home = homes.get((instance, port.name, bits))
+	if home is not None:
+		home_net, home_expression = home
+		nets = f"bus nets '{home_net}' and '{net}'"
+		for shared_net, shared_expression in ((home_net, home_expression), (net, expression)):
+			if shared_expression != shared_net:
+				raise ValueError(
+					f"{where} {verb} on {nets}, but only part of '{shared_net}' "
+					f"({shared_expression}): an output on several nets is supported only as the "
+					"whole of each, for now"
+				)
+		assigns[net] = home_net
+		return
+	others = []
+	for other, connection in ad_hoc_bits.get((instance, port.name), []):
+		if connection in tied or not _within(other, bits):
+			others.append((other, connection))
+			continue
+		nets = f"bus net '{net}' and in ad hoc connection '{connection}'"
+		if expression != net:
+			raise ValueError(
+				f"{where} {verb} on {nets}, but only part of '{net}' ({expression}): an output "
+				"that an ad hoc connection also takes is supported only as the whole of its bus "
+				"net, for now"
+			)
+		ad_hoc_net = ad_hoc_ports[instance][port.name][other]
+		for driver in drivers.get(connection, []):
+			if driver != (instance, port.name, other):
+				raise ValueError(
+					f"{where} {verb} on {nets}, whose net '{ad_hoc_net}' {_port_text(*driver)} "
+					"also drives: it would have two drivers (SCR 6.9)"
+				)
+		bounds = bits or _port_range(port, _resolver(end.instance), f"instance '{instance}'")
+		bounds = bounds or (0, 0)
+		logical = _logical_slice(bounds, carried, other or bounds)
+		assigns[ad_hoc_net] = _net_slice(net, logical, carried[0])
+	_add_bus_piece(
+		ports, owners, {(instance, port.name): others}, tied, end, piece, expression, what
+	)
+	homes[(instance, port.name, bits)] = (net, expression)
+
+
+def _within(inner, outer):
+	"""Whether the bits inner (left, right) lie inside outer, where None is the whole port."""
+	if outer is None:
+		return True
+	if inner is None:
+		return False
+	return min(outer) <= min(inner) and max(inner) <= max(outer)
+
+
+def _logical_slice(bounds, carried, physical):
+	"""The logical bits (left, right) that the physical bits physical carry, of a port map whose
+	physical bits bounds carry the logical bits carried, left to left: the inverse of
+	_physical_bits."""
+	step = -1 if bounds[0] > bounds[1] else 1
+	left = carried[0] - (physical[0] - bounds[0]) * step
+	return (left, left - abs(physical[0] - physical[1]))
+
+
+def _ad_hoc_drivers(linked):
+	"""For each ad hoc connection in a net (_ad_hoc_groups), the (instance name, port name, bits)
+	of every instance output and inout on its net."""
+	drivers = {}
+	for group in _ad_hoc_groups(linked):
+		found = [
+			(
+				reference.instance.instance_name, reference.port.name,
+				_selection(linked, member, reference),
+			)
+			for member in group
+			for reference in _ad_hoc_references(linked, member)
+			if reference.port.wire.direction in (ipxact.Direction.OUT, ipxact.Direction.INOUT)
+		]
+		for member in group:
+			drivers[member] = found
+	return drivers
 
 
 def _ad_hoc_bits(linked):
