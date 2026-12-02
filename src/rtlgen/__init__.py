@@ -82,13 +82,16 @@ class RtlExporter(xactflow.Exporter):
 def _modules(linked):
 	"""The modules to write for a linked design (step 8b): its own, then one for each
 	hierarchical component below it, depth first in design order, each generated once however
-	often it is instantiated, as [(module name, text)]. Refused, naming both sides: two
-	components that give one module name, and a generated module named like a leaf module
-	instantiated anywhere in the hierarchy; and a hierarchy that loops back to a component above
+	often it is instantiated, as [(module name, text)]; then, in the same order, the address-map
+	package of each of them that has decoders (step 10c, _package_text), as [(package name,
+	text)]. Refused, naming both sides: two components that give one module name, and a
+	generated module named like a leaf module instantiated anywhere in the hierarchy; a package
+	named like a generated or leaf module; and a hierarchy that loops back to a component above
 	(SCR 1.42), naming the chain of instances. Every refusal of a level refuses the whole export,
 	so nothing is written."""
 	modules = {}  # module name -> (component VLNV, text)
 	leaves = {}  # leaf module name -> where it is instantiated
+	packages = {}  # package name -> (module name, text)
 
 	def visit(linked, chain):
 		module_name = _module_name(linked)
@@ -120,6 +123,10 @@ def _modules(linked):
 				)
 			subs.append((sub, below))
 		modules[module_name] = (owner, _module_text(linked, module_name))
+		windows = _windows(linked)
+		if windows:
+			package = f"{module_name}_addr_map_pkg"
+			packages[package] = (module_name, _package_text(linked, package, windows))
 		for sub, below in subs:
 			visit(sub, below)
 
@@ -130,7 +137,16 @@ def _modules(linked):
 				f"module '{leaf}' is generated from component {modules[leaf][0]} and also "
 				f"instantiated as a leaf module by {where}: two modules would share the name"
 			)
-	return [(module_name, text) for module_name, (owner, text) in modules.items()]
+	for package, (module_name, text) in packages.items():
+		if package in modules or package in leaves:
+			what = "generated" if package in modules else f"instantiated by {leaves[package]}"
+			raise ValueError(
+				f"the address-map package of module '{module_name}' is named '{package}', like a "
+				f"module {what}: the two would share a name"
+			)
+	return [(module_name, text) for module_name, (owner, text) in modules.items()] + [
+		(package, text) for package, (module_name, text) in packages.items()
+	]
 
 
 def _module_text(linked, module_name):
@@ -153,6 +169,41 @@ def _module_text(linked, module_name):
 	return (
 		f"{_MARKER} from {linked.vlnv}. Do not edit.\n"
 		f"{header}{net_lines}{assign_lines}{instances}endmodule\n"
+	)
+
+
+def _package_text(linked, package, windows):
+	"""The address-map package, named package, of a linked design with decoders (step 10c):
+	for each decoder in design order, a comment naming it, then for each of its windows
+	(_windows) '<INSTANCE>_<INTERFACE>_BASE', '_SIZE' and '_END', END being BASE + SIZE, the
+	first address after the window, each a 'localparam longint unsigned' in 64-bit hex
+	(decisions 4 to 7). Refused, naming the window: a name that is not a simple identifier (D5),
+	two windows that give one name, and an END that does not fit 64 bits."""
+	blocks = []
+	owners = {}
+	for instance, decoder in windows.items():
+		lines = [f"  // {instance} ({linked.instances[instance].component.vlnv})\n"]
+		for interface, base, size in decoder:
+			where = f"window '{interface}' of instance '{instance}'"
+			end = base + size
+			if end >= 1 << 64:
+				raise ValueError(
+					f"{where} ends at {end:#x}, which does not fit the package's 64-bit constants"
+				)
+			prefix = f"{instance}_{interface}".upper()
+			_check_name(prefix, f"constant name '{prefix}_BASE' of {where}")
+			if prefix in owners:
+				raise ValueError(
+					f"{where} and {owners[prefix]} both give the constants '{prefix}_BASE', "
+					"'_SIZE' and '_END'"
+				)
+			owners[prefix] = where
+			for suffix, value in (("BASE", base), ("SIZE", size), ("END", end)):
+				lines.append(f"  localparam longint unsigned {prefix}_{suffix} = 64'h{value:x};\n")
+		blocks.append("".join(lines))
+	return (
+		f"{_MARKER} from {linked.vlnv}. Do not edit.\npackage {package};\n"
+		+ "\n".join(blocks) + "endpackage\n"
 	)
 
 

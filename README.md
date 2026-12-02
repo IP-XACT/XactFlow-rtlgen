@@ -3,7 +3,7 @@
 A [XactFlow](https://github.com/IP-XACT/XactFlow) exporter plugin that generates a
 SystemVerilog top-level module from an IEEE 1685-2022 (IP-XACT) design.
 
-It is being written step by step. Steps 1 to 9 are done: the plugin is registered with
+It is being written step by step. Steps 1 to 10 are done: the plugin is registered with
 XactFlow as the `rtl` subcommand, links the design against its library, names the module from
 the component that holds the design, and writes the module with that component's ports and
 one instance per subcomponent, each named after the module its component gives, with its
@@ -20,8 +20,11 @@ to the instance's ports. Where the input gives no module name, the module is nam
 component's VLNV name. A module parameter's value may be a SystemVerilog package name
 (`pkg::NAME`), written as it stands; ports of a packed struct type are declared with that type
 and connected whole to a top port; and an output on several bus nets, or on a bus net and in an
-ad hoc connection, drives the other nets with `assign`s. With these, it generates the standard
-top of the Triglav SoC; generating the address-map packages it needs comes next.
+ad hoc connection, drives the other nets with `assign`s. A module whose instances include
+decoders, components described as transparent bridges, also gets `<module>_addr_map_pkg.sv`
+with each window's base, size and end; a decoder takes its table from its own component's
+expression, and a value wider than 32 bits is written as sized hex. With these, it generates the
+standard top of the Triglav SoC and its address-map packages from standard IP-XACT.
 
 ## Use
 
@@ -45,10 +48,16 @@ rtlgen refuses, with a message, anything it does not handle yet (see `docs/decis
 
 - options, design configurations, a library that reports errors, a design that does not link, a
   module name it cannot find;
+- an address window it cannot read: an opaque bridge (`subspaceMap`), a bridge to an interface
+  that is not an initiator, an initiator with no address space or `baseAddress`, `addressUnitBits`
+  other than 8, a base or range that is not a whole number, a negative base or a range of 0; and
+  in the package, a constant name that is not an identifier or that two windows share, an end
+  past 64 bits, or a package named like a module;
 - a virtual subcomponent, one in a language other than SystemVerilog, an override naming no
   parameter of the component, a module parameter that is not typed or whose value cannot be
   worked out (a package name is passed on only as the whole value, and refused with a
-  `minimum` or `maximum`), parameters on the top or on any generated module;
+  `minimum` or `maximum`), a negative value wider than 32 bits, parameters on the top or on any
+  generated module;
 - a hierarchical subcomponent it cannot generate: one that reaches its design only through a
   design configuration, has views referencing different designs or also a view naming only an
   RTL module, is given parameter values, or whose design is missing or does not link; two

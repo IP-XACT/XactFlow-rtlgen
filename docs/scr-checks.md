@@ -42,6 +42,7 @@ Checked against XactFlow 0.5.0 (2026-12-02), which implements 15 of the 281 SCRs
 | `_abstraction_port`          | an abstraction definition with no wire port of that logical name                 | 6.1, 6.13  | no                                | checks 6.1 and 6.13                                                  |
 | `_check_port_maps`           | a port map to a physical port that the component does not have                   | 2.19       | no                                | checks 2.19                                                          |
 | `_sub_design`                | a hierarchical instance's design that is not in the library                      | 1.2, 1.5   | yes, for the top's component only | checks 1.2 and 1.5 for the components of hierarchical instances too  |
+| `_windows`                   | a `transparentBridge` to an interface that is not an initiator                   | 3.6        | no                                | checks 3.6                                                           |
 
 ## Not on the list
 
