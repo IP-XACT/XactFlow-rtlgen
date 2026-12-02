@@ -893,10 +893,19 @@ def _tie_constant(linked, connection, port, bits, resolve, owner, where):
 
 def _sized_constant(text, width, resolve, what):
 	"""A value, worked out with resolve, as a constant of width bits (step 7c decisions 2 and 7,
-	step 7f decision 7): a whole number from 0 to 2^W - 1, written in hex ('16'hff'), or in
-	binary for one bit ('1'b0'). A fill literal ('0, '1, 'x, 'z), a real or negative number, a
-	value too big for the port, and one that can't be worked out are refused, each message led by
-	what, which says where the value is."""
+	step 7f decision 7): a whole number from 0 to 2^W - 1 (_whole_number), written as _constant
+	writes it. A value too big for the port is refused, the message led by what, which says where
+	the value is."""
+	value = _whole_number(text, resolve, what)
+	if value >= 1 << width:
+		raise ValueError(f"{what}, which works out to {value}: too big for the port")
+	return _constant(value, width)
+
+
+def _whole_number(text, resolve, what):
+	"""A value worked out with resolve, which must be a whole number of 0 or more. A fill literal
+	('0, '1, 'x, 'z), a real or negative number and one that can't be worked out are refused,
+	each message led by what."""
 	if _FILL.search(text):
 		raise ValueError(
 			f"{what}: fill literals ('0, '1, 'x, 'z) are not supported, write the bits as a sized "
@@ -912,10 +921,12 @@ def _sized_constant(text, width, resolve, what):
 		raise ValueError(f"{what}, which works out to {value!r}: a tie value is a whole number")
 	if value < 0:
 		raise ValueError(f"{what}, which works out to {value}: a tie value can't be negative")
-	if value >= 1 << width:
-		raise ValueError(f"{what}, which works out to {value}: too big for the port")
-	return f"1'b{value}" if width == 1 else f"{width}'h{value:x}"
+	return value
 
+
+def _constant(value, width):
+	"""value as a constant of width bits: in hex ('16'hff'), or in binary for one bit ('1'b0')."""
+	return f"1'b{value}" if width == 1 else f"{width}'h{value:x}"
 
 def _default_value(port, ties):
 	"""The default value of a port tied with tiedValue 'default' (step 7c decision 5): the
@@ -1285,7 +1296,8 @@ def _physical_bits(bounds, carried, logical):
 def _top_default(linked, interconnection, logical, piece):
 	"""For a logical port that only the top's bus interface maps in a hierarchical connection
 	(step 8c decision 3), the constant that drives a top output, or the bits of it the port map
-	selects: the logical port's default value, sized to them (7.5.5 Rule A, as _one_end_default
+	selects: the logical bits they carry of the logical port's default value (7.5.5 Rule A, as
+	_one_end_default
 	does for an instance input). None for a top input or inout, which is left unused. Refused: a
 	top output whose logical port has no default, as nothing drives it, and a logical port with
 	match (SCR 6.33)."""
@@ -1306,7 +1318,7 @@ def _top_default(linked, interconnection, logical, piece):
 	resolve = xactflow.parameter_resolver(linked.component.parameters)
 	owner = f"component {linked.component.vlnv}"
 	return _default_constant(
-		where, reference, definition, port, pin, bits, resolve, owner, "top output"
+		where, reference, definition, port, piece, top.mode, resolve, owner, "top output"
 	)
 
 
@@ -1489,7 +1501,8 @@ def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 	with match, which both ends must map (SCR 6.33, decision 6), an input with a default that an
 	ad hoc connection also reaches (decision 5), and an abstractionRef that sets parameter
 	values of the abstraction definition (decision 7). piece is (port, bits, logical bits), as
-	_port_map_pieces gives it: since step 7g the default may fill a slice of the port."""
+	_port_map_pieces gives it: since step 7g the default may fill a slice of the port, and it
+	takes the logical bits the port map carries of the default (_default_constant)."""
 	instance = end.instance.instance_name
 	pin, bits, _ = piece
 	physical = pin.name
@@ -1507,8 +1520,8 @@ def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 				f"value, and it is also in ad hoc connection '{connection}': a port can't take both"
 			)
 	return _default_constant(
-		where, reference, definition, port, pin, bits, _resolver(end.instance),
-		f"instance '{instance}'", "input",
+		where, reference, definition, port, piece, end.bus_interface.mode,
+		_resolver(end.instance), f"instance '{instance}'", "input",
 	)
 
 
@@ -1537,16 +1550,22 @@ def _abstraction_port(linked, bus_interface, logical, where):
 	return reference, definition, port
 
 
-def _default_constant(where, reference, definition, port, pin, bits, resolve, owner, kind):
-	"""The default value of a logical port, the abstraction definition port port, as a constant
-	sized to the bits of pin it fills, a port of owner worked out with resolve (step 7f decision
-	7, _sized_constant). An abstractionRef that sets parameter values of the definition is
+def _default_constant(where, reference, definition, port, piece, mode, resolve, owner, kind):
+	"""The default value of a logical port, the abstraction definition port port, for the bits
+	of a port that a port map fills, piece (pin, bits, logical bits) as _port_map_pieces gives
+	it, pin a port of owner worked out with resolve: the logical bits the port map carries of the
+	default, as a constant of their width (step 7f decision 7, _constant). Bit i of the default
+	is logical bit i (fix of the default slices, 2026-12-02, decision 1). The default is a whole
+	number (_whole_number) that must fit the logical port's width for an interface of mode, when
+	the abstraction definition gives one, and may be any size when it gives none (decision 2,
+	_logical_width). An abstractionRef that sets parameter values of the definition is
 	refused."""
 	if reference.config_element_values:
 		raise ValueError(
 			f"{where}, whose abstractionRef sets parameter values of abstraction definition "
 			f"{definition.vlnv} (configurableElementValues): not supported yet"
 		)
+	pin, bits, carried = piece
 	bounds = bits if bits is not None else _port_range(pin, resolve, owner)
 	width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
 	text = port.wire.default_value.value.strip()
@@ -1554,8 +1573,37 @@ def _default_constant(where, reference, definition, port, pin, bits, resolve, ow
 		f"{where}, so its {kind} '{pin.name}' ({width} bit{'s' * (width > 1)}) takes the "
 		f"abstraction definition's default value {text}"
 	)
-	return _sized_constant(text, width, xactflow.parameter_resolver(definition.parameters), what)
+	parameters = xactflow.parameter_resolver(definition.parameters)
+	value = _whole_number(text, parameters, what)
+	logical_width = _logical_width(port, mode, parameters, where)
+	if logical_width is not None and value >= 1 << logical_width:
+		raise ValueError(
+			f"{what}, which works out to {value}: too big for logical port '{port.logical_name}' "
+			f"({logical_width} bit{'s' * (logical_width > 1)})"
+		)
+	return _constant(value >> carried[1] & ((1 << width) - 1), width)
 
+
+def _logical_width(port, mode, resolve, where):
+	"""The width that the abstraction definition gives logical port port for an interface of
+	mode, an initiator or a target, worked out with resolve; None when it gives none, as the
+	logical port then has no upper bound (6.5.5). A width that is not a whole number of 1 or more
+	is refused."""
+	constraints = {
+		ipxact.InterfaceMode.INITIATOR: port.wire.on_initiator,
+		ipxact.InterfaceMode.TARGET: port.wire.on_target,
+	}.get(mode)
+	if constraints is None or constraints.width is None:
+		return None
+	text = constraints.width.value.strip()
+	what = f"{where}, and the width of logical port '{port.logical_name}' is {text}"
+	try:
+		width = xactflow.evaluate(text, resolve)
+	except xactflow.ExpressionError as error:
+		raise ValueError(f"{what}, which cannot be worked out: {error}") from error
+	if not isinstance(width, int) or width < 1:
+		raise ValueError(f"{what}: a width is a whole number of 1 or more")
+	return width
 
 def _check_bus_directions(net, sides):
 	"""Refuse a bus net that nothing drives or that two outputs drive (D19 item 3). An inout on

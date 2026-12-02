@@ -152,7 +152,6 @@ def test_logical_port_with_match_mapped_by_one_end_is_refused(linked, unmapped, 
 @pytest.mark.parametrize(
 	"value, message",
 	[
-		("2", "which works out to 2: too big for the port"),
 		("-1", "which works out to -1: a tie value can't be negative"),
 		("'1", "fill literals ('0, '1, 'x, 'z) are not supported"),
 		("'ff", "which cannot be worked out"),  # the standard's own example (Annex I)
@@ -202,4 +201,104 @@ def test_abstraction_rtlgen_cant_read_is_refused(linked, change, message):
 	_default(linked, "0")
 	change(linked)
 	with pytest.raises(ValueError, match=re.escape(message)):
+		_bus_nets(linked)
+
+
+# The default slices (fix of 2026-12-02). Decision 1: a port map takes the logical bits it
+# carries of the default, bit i of the default being logical bit i.
+
+def _map(linked, instance, logical):
+	port_maps = _end(linked, instance).bus_interface.abstraction_types[0].port_maps
+	return next(m for m in port_maps if m.logical_port == logical)
+
+
+def _range(left, right):
+	return ipxact.Range(left=ipxact.Expression(value=left), right=ipxact.Expression(value=right))
+
+
+def test_each_port_map_takes_the_logical_bits_it_carries_of_the_default(linked):
+	_unmap(linked, "uart", "PRDATA")
+	_default(linked, "32'h1234AB01", "PRDATA")
+	middle = _map(linked, "bus", "PRDATA")
+	middle.logical_range = _range("15", "8")
+	middle.part_select = ipxact.PartSelect(range=_range("7", "0"))
+	low = dataclasses.replace(
+		middle, logical_range=_range("7", "0"), part_select=ipxact.PartSelect(range=_range("15", "8"))
+	)
+	high = dataclasses.replace(
+		middle, logical_range=_range("31", "16"),
+		part_select=ipxact.PartSelect(range=_range("31", "16")),
+	)
+	_end(linked, "bus").bus_interface.abstraction_types[0].port_maps.extend([low, high])
+	expected = {(7, 0): "8'hab", (15, 8): "8'h1", (31, 16): "16'h1234"}
+	assert _bus_nets(linked)[1]["bus"]["m0_prdata_i"] == expected
+
+
+# Decision 2: the default must fit the logical port's width for the interface's mode, when the
+# abstraction definition gives one, and may be any whole number when it gives none.
+
+def _width(linked, logical, mode, value):
+	"""Give a logical port a width for one mode, 'initiator' or 'target'."""
+	wire = _abstraction_port(linked, logical).wire
+	constraints = getattr(wire, f"on_{mode}") or ipxact.WireModeConstraints()
+	width = ipxact.Expression(value=value)
+	setattr(wire, f"on_{mode}", dataclasses.replace(constraints, width=width))
+
+
+@pytest.mark.parametrize("value, written", [("2", "1'b0"), ("3", "1'b1")])
+def test_default_of_a_logical_port_with_no_width_may_be_any_size(linked, value, written):
+	_unmap(linked, "uart")
+	_default(linked, value)  # PSLVERR: the abstraction definition gives it no width
+	assert _bus_nets(linked)[1]["bus"]["m0_pslverr_i"] == {None: written}
+
+
+@pytest.mark.parametrize(
+	"logical, value, message",
+	[
+		("PSLVERR", "2", "which works out to 2: too big for logical port 'PSLVERR' (1 bit)"),
+		(
+			"PRDATA", "33'h100000000",
+			"which works out to 4294967296: too big for logical port 'PRDATA' (32 bits)",
+		),
+	],
+)
+def test_default_too_big_for_the_logical_ports_width_is_refused(linked, logical, value, message):
+	_unmap(linked, "uart", logical)
+	_default(linked, value, logical)
+	if logical == "PSLVERR":
+		_width(linked, logical, "initiator", "1")  # bus's end of bus_to_uart is the initiator
+	with pytest.raises(ValueError, match=re.escape(message)):
+		_bus_nets(linked)
+
+
+def test_width_is_the_one_for_the_interfaces_mode(linked):
+	_unmap(linked, "uart")
+	_default(linked, "2")
+	_width(linked, "PSLVERR", "target", "1")
+	assert _bus_nets(linked)[1]["bus"]["m0_pslverr_i"] == {None: "1'b0"}
+
+
+def test_width_takes_the_abstraction_definitions_parameters(linked):  # E.3.7
+	baudrate = copy.copy(linked.instances["uart"].component.parameters[0])  # BAUDRATE = 115200
+	_definition(linked).parameters.append(baudrate)
+	_unmap(linked, "uart")
+	_default(linked, "2")
+	_width(linked, "PSLVERR", "initiator", "BAUDRATE/115200")
+	with pytest.raises(ValueError, match=re.escape("too big for logical port 'PSLVERR' (1 bit)")):
+		_bus_nets(linked)
+
+
+@pytest.mark.parametrize(
+	"width, message",
+	[
+		("WIDTH", "which cannot be worked out"),
+		("0", ": a width is a whole number of 1 or more"),
+	],
+)
+def test_width_rtlgen_cant_work_out_is_refused(linked, width, message):
+	_unmap(linked, "uart")
+	_default(linked, "1")
+	_width(linked, "PSLVERR", "initiator", width)
+	what = f"and the width of logical port 'PSLVERR' is {width}"
+	with pytest.raises(ValueError, match=re.escape(what) + ".*" + re.escape(message)):
 		_bus_nets(linked)

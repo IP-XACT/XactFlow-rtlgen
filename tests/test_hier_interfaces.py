@@ -3,6 +3,7 @@ case turns the example's bus_to_uart into one: uart's apb target is exported thr
 target bus interface of soc_a, also named apb, which maps each logical port to a new top port
 apb_<uart's port>. bus's m0 is then left unconnected, so its inputs are tied to 0."""
 import copy
+import dataclasses
 import re
 
 import ipxact
@@ -185,6 +186,37 @@ def test_top_output_only_the_top_maps_takes_its_default(library):
 	linked = _link(library)
 	assert _assign_lines(linked) == "  assign apb_pslverr_o = 1'b0;\n\n"
 	assert "    .pslverr_o(),\n" in _instance_lines(linked)  # mapped by neither side: step 7a
+
+
+def test_top_output_takes_the_logical_bits_its_map_carries_of_the_default(library):
+	_export_uart(library)  # the default slices, fix of 2026-12-02, decision 1
+	_unmap(library.get_component(UART).bus_interfaces[0], "PRDATA")
+	_default(library, "PRDATA", "32'h0000AB00")
+	_set_range(_top_port(library, "apb_prdata_o"), "7", "0")
+	prdata = next(
+		m for m in _top_bus(library).abstraction_types[0].port_maps if m.logical_port == "PRDATA"
+	)
+	prdata.logical_range = ipxact.Range(
+		left=ipxact.Expression(value="15"), right=ipxact.Expression(value="8")
+	)
+	assert "  assign apb_prdata_o = 8'hab;\n" in _assign_lines(_link(library))
+
+
+@pytest.mark.parametrize("mode, written", [("target", None), ("initiator", "1'b0")])
+def test_top_default_fits_the_width_for_the_top_interfaces_mode(library, mode, written):
+	_export_uart(library)  # decision 2: the top's apb is a target
+	_unmap(library.get_component(UART).bus_interfaces[0], "PSLVERR")
+	_default(library, "PSLVERR", "2")
+	reference = _top_bus(library).abstraction_types[0].abstraction_ref
+	definition = library.get_abstraction_definition(reference.vlnv)
+	wire = next(p for p in definition.ports if p.logical_name == "PSLVERR").wire
+	constraints = getattr(wire, f"on_{mode}") or ipxact.WireModeConstraints()
+	width = ipxact.Expression(value="1")
+	setattr(wire, f"on_{mode}", dataclasses.replace(constraints, width=width))
+	if written is None:
+		_refused(library, "too big for logical port 'PSLVERR' (1 bit)", _assign_lines)
+	else:
+		assert _assign_lines(_link(library)) == f"  assign apb_pslverr_o = {written};\n\n"
 
 
 def test_top_output_only_the_top_maps_with_no_default_is_refused(library):
