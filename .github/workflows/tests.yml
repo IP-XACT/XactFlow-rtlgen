@@ -1,0 +1,30 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install rtlgen and what the tests use
+        run: pip install -e . pytest xactflow-archidesc==0.4.0
+      - name: Generate the example the tests read (D3, README.md Tests)
+        run: |
+          git clone https://github.com/mtravaillard/example_XactFlow.git ../example_XactFlow
+          git -C ../example_XactFlow checkout 89b719fd0095dce9653787bb8ccf6a1bfb806b7e
+          echo "RTLGEN_EXAMPLE=$(realpath ../example_XactFlow)" >> "$GITHUB_ENV"
+          OUT=$PWD/build/soc_a
+          cd ../example_XactFlow/xml_to_design
+          xactflow archidesc design.py --output "$OUT"
+      - name: Run the tests
+        run: pytest -q
