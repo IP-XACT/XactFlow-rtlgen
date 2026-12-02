@@ -53,6 +53,25 @@ def _add_port(linked, instance, name, direction):
 	return port
 
 
+def _add_connection(linked, name, *ends):
+	"""Add an ad hoc connection name joining instance ports, each (instance, port name)."""
+	linked.design.ad_hoc_connections.append(ipxact.AdHocConnection(
+		name=name,
+		internal_port_references=[
+			ipxact.InternalPortReference(component_instance_ref=instance, port_ref=port)
+			for instance, port in ends
+		],
+	))
+	template = linked.ad_hoc_connections[TX][0]
+	linked.ad_hoc_connections[name] = [
+		dataclasses.replace(
+			template, instance=linked.instances[instance], port=_port(linked, instance, port),
+			source=ipxact.InternalPortReference(component_instance_ref=instance, port_ref=port),
+		)
+		for instance, port in ends
+	]
+
+
 # Decision 1: which structured ports, and how the type is written.
 
 @pytest.mark.parametrize(
@@ -89,10 +108,13 @@ def _sub_port(structured):
 	structured.sub_ports = [ipxact.SubPort(name="pe")]
 
 
-def _vector(structured):
-	structured.vectors = [
-		ipxact.Vector(left=ipxact.Expression(value="3"), right=ipxact.Expression(value="0"))
-	]
+def _vector(left="3", right="0"):
+	return ipxact.Vector(left=ipxact.Expression(value=left), right=ipxact.Expression(value=right))
+
+
+def _dimensions_twice(structured):
+	structured.struct_port_type_defs[0].type_name = "pad_pkg::gpio_t[1:0]"
+	structured.vectors = [_vector()]
 
 
 def _two_definitions(structured):
@@ -113,7 +135,7 @@ def _type_parameters(structured):
 		(lambda s: setattr(s, "direction", ipxact.Direction.INOUT), "direction 'inout': only in"),
 		(lambda s: setattr(s, "direction", None), "direction 'None': only in"),
 		(_sub_port, "lists its sub-ports (subPorts)"),
-		(_vector, "has vectors: give a struct's packed dimensions in its typeName"),
+		(_dimensions_twice, "has packed dimensions both in its typeName 'pad_pkg::gpio_t[1:0]'"),
 		(lambda s: setattr(s, "struct_port_type_defs", []), "has 0 structPortTypeDefs"),
 		(_two_definitions, "has 2 structPortTypeDefs"),
 		(_type_parameters, "has typeParameters"),
@@ -197,15 +219,15 @@ def test_open_structured_array_is_refused(linked):
 		_instance_lines(linked)
 
 
-def test_structured_net_between_instances_is_refused(linked):
+def test_structured_net_between_instances(linked):  # structured nets decision 1
 	_struct(_port(linked, "uart", "irq_o"))
 	_struct(_port(linked, "cpu", "irq_i"))
-	message = (
-		f"ad hoc connection '{IRQ}' joins port 'irq_o' of instance 'uart', port 'irq_i' of "
-		"instance 'cpu': structured ports are joined only one instance port with one top port"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_ad_hoc_nets(linked)
+	nets, ports = _ad_hoc_nets(linked)
+	assert (IRQ, "pad_pkg::gpio_t") in nets
+	assert ports["uart"]["irq_o"] == {None: IRQ} and ports["cpu"]["irq_i"] == {None: IRQ}
+	text = _module_text(linked, "soc_a")
+	assert f"  pad_pkg::gpio_t {IRQ};\n" in text and f"wire pad_pkg" not in text
+	assert f"    .irq_o({IRQ})" in text and f"    .irq_i({IRQ})" in text
 
 
 # Decision 3: the same type and packed dimensions, one-element ones aside.
@@ -329,41 +351,43 @@ def test_illegal_structured_port_name_is_refused(linked):
 		_ad_hoc_nets(linked)
 
 
-def test_structured_port_in_two_connections_is_refused(linked):
+def test_connections_sharing_a_port_are_one_net(linked):  # here with two drivers
 	_struct_tx(linked)
 	_struct(_port(linked, "uart", "rx_i"), direction=OUT)
 	linked.ad_hoc_external_ports[RX] = list(linked.ad_hoc_external_ports[TX])
 	message = (
-		f"top port 'uart_tx_o', a structured port, is in ad hoc connections '{TX}' and '{RX}'"
+		f"the net of ad hoc connections '{TX}', '{RX}' (one net: they share a port) has 2 "
+		"drivers, uart.tx_o, uart.rx_i: a net takes one output (SCR 6.9)"
 	)
 	with pytest.raises(ValueError, match=re.escape(message)):
 		_ad_hoc_nets(linked)
 
 
-def test_structured_fan_out_is_refused(linked):
+@pytest.mark.parametrize("direction, readers", [(IN, ["cpu"]), (OUT, None)])
+def test_structured_fan_out(linked, direction, readers):  # one connection with three ports
 	_struct_tx(linked)
-	extra = _add_port(linked, "cpu", "pads_i", OUT)
+	extra = _add_port(linked, "cpu", "pads_i", direction)
 	reference = linked.ad_hoc_connections[TX][0]
 	linked.ad_hoc_connections[TX].append(
 		dataclasses.replace(reference, instance=linked.instances["cpu"], port=extra)
 	)
-	message = (
-		f"ad hoc connection '{TX}' joins port 'tx_o' of instance 'uart', port 'pads_i' of "
-		"instance 'cpu', top port 'uart_tx_o'"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_ad_hoc_nets(linked)
+	if readers:  # the net reaches top output uart_tx_o, so it is that port (D15)
+		assert "    .pads_i(uart_tx_o)" in _instance_lines(linked)
+	else:
+		message = (
+			f"the net of ad hoc connection '{TX}' has 2 drivers, uart.tx_o, cpu.pads_i: a net "
+			"takes one output (SCR 6.9)"
+		)
+		with pytest.raises(ValueError, match=re.escape(message)):
+			_ad_hoc_nets(linked)
 
 
-def test_structured_port_alone_in_a_connection_is_refused(linked):
+def test_structured_output_alone_in_a_connection_is_a_net(linked):  # as D9 for wire ports
 	_struct_tx(linked)
-	linked.ad_hoc_external_ports[TX] = []
-	message = (
-		f"ad hoc connection '{TX}' joins port 'tx_o' of instance 'uart': structured ports are "
-		"joined only one instance port with one top port"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_ad_hoc_nets(linked)
+	_add_port(linked, "uart", "pads_o", OUT)
+	_add_connection(linked, "lone", ("uart", "pads_o"))
+	nets, ports = _ad_hoc_nets(linked)
+	assert ("lone", "pad_pkg::gpio_t") in nets and ports["uart"]["pads_o"] == {None: "lone"}
 
 
 def test_structured_port_joined_to_two_top_ports_is_refused(linked):
@@ -373,8 +397,8 @@ def test_structured_port_joined_to_two_top_ports_is_refused(linked):
 	external = linked.ad_hoc_external_ports[TX][0]
 	linked.ad_hoc_external_ports[TX].append(dataclasses.replace(external, port=port))
 	message = (
-		f"ad hoc connection '{TX}' joins port 'tx_o' of instance 'uart', top port 'uart_tx_o', "
-		"top port 'pads_o': structured ports are joined only one instance port with one top port"
+		f"the net of ad hoc connection '{TX}' joins top ports 'uart_tx_o', 'pads_o': a net "
+		"between top ports is not supported yet"
 	)
 	with pytest.raises(ValueError, match=re.escape(message)):
 		_ad_hoc_nets(linked)
@@ -428,4 +452,150 @@ def test_bus_port_map_to_a_structured_port_is_refused(linked):
 		"port 'paddr_i', which is not a wire port: a port map to a transactional or structured"
 	)
 	with pytest.raises(ValueError, match=re.escape(message)):
+		_bus_nets(linked)
+
+
+# Structured nets, decision 2: packed dimensions in vectors, as XactFlow-sv writes them.
+
+@pytest.mark.parametrize(
+	"vectors, written",
+	[
+		([("7", "0")], "pad_pkg::gpio_t [7:0]"),
+		([("7", "0"), ("0", "1")], "pad_pkg::gpio_t [7:0][0:1]"),
+	],
+)
+def test_top_port_with_vectors_is_declared_with_them(linked, vectors, written):
+	_struct_tx(linked, "pad_pkg::gpio_t" + "".join(f"[{l}:{r}]" for l, r in vectors))
+	_top_port(linked, "uart_tx_o").structured.vectors = [_vector(l, r) for l, r in vectors]
+	assert f"  output {written} uart_tx_o" in _top_port_lines(linked)
+
+
+@pytest.mark.parametrize(
+	"left, right, joins",
+	[("BAUDRATE/1200-1", "0", True), ("BAUDRATE/2400-1", "0", False)],  # BAUDRATE is 9600 here
+)
+def test_vectors_are_worked_out_with_the_instances_parameters(linked, left, right, joins):
+	_struct_tx(linked, "pad_pkg::gpio_t", "pad_pkg::gpio_t[7:0]")
+	_port(linked, "uart", "tx_o").structured.vectors = [_vector(left, right)]
+	if joins:
+		assert "    .tx_o(uart_tx_o)" in _instance_lines(linked)
+	else:
+		message = "(pad_pkg::gpio_t [3:0]) with top port 'uart_tx_o' (pad_pkg::gpio_t[7:0])"
+		with pytest.raises(ValueError, match=re.escape(message)):
+			_ad_hoc_nets(linked)
+
+
+def test_vectors_that_cannot_be_worked_out_are_refused(linked):
+	_struct_tx(linked)
+	_top_port(linked, "uart_tx_o").structured.vectors = [_vector("NOPE", "0")]
+	message = "top port 'uart_tx_o' of component example.org:design:soc_a.component:1.0, vector 0: "
+	with pytest.raises(ValueError, match=re.escape(message + "the left bound of its range, NOPE")):
+		_top_port_lines(linked)
+
+
+@pytest.mark.parametrize("left, written", [("BAUDRATE/1200-1", None), ("WIDTH", "vector 0")])
+def test_open_structured_output_with_vectors(linked, left, written):
+	_add_port(linked, "uart", "pads_o", OUT).structured.vectors = [_vector(left, "0")]
+	if written is None:
+		assert "    .pads_o()" in _instance_lines(linked)  # left open, as without vectors
+	else:  # the open port's vectors are worked out too: WIDTH is no parameter of uart
+		message = f"port 'pads_o' of instance 'uart', {written}"
+		with pytest.raises(ValueError, match=re.escape(message)):
+			_instance_lines(linked)
+
+
+# Structured nets, decisions 1 and 3: nets between instances, one output and any number of inputs.
+
+def _pads(linked, inputs=("cpu",), output="uart", type_name="pad_pkg::gpio_t"):
+	"""Give output a structured output pads_o and each of inputs a structured input pads_i."""
+	_struct(_add_port(linked, output, "pads_o", OUT), type_name)
+	for instance in inputs:
+		_add_port(linked, instance, "pads_i", IN)
+
+
+def test_fan_out_through_connections_that_share_the_output(linked):  # as archidesc writes it
+	_pads(linked, inputs=("cpu", "gpio"))
+	_add_connection(linked, "to_cpu", ("uart", "pads_o"), ("cpu", "pads_i"))
+	_add_connection(linked, "to_gpio", ("uart", "pads_o"), ("gpio", "pads_i"))
+	nets, ports = _ad_hoc_nets(linked)
+	assert ("to_cpu", "pad_pkg::gpio_t") in nets and "to_gpio" not in dict(nets)  # one net
+	assert ports["uart"]["pads_o"] == {None: "to_cpu"}
+	assert ports["cpu"]["pads_i"] == ports["gpio"]["pads_i"] == {None: "to_cpu"}
+
+
+def test_net_is_declared_with_its_drivers_type(linked):
+	_pads(linked, type_name="pad_pkg::gpio_t[0:0]")  # the input says gpio_t: the same bits
+	_add_connection(linked, "c", ("cpu", "pads_i"), ("uart", "pads_o"))  # the input first
+	assert "  pad_pkg::gpio_t[0:0] c;\n" in _module_text(linked, "soc_a")
+
+
+def test_net_with_vectors_is_declared_with_them(linked):  # with step s1
+	_pads(linked)
+	_port(linked, "uart", "pads_o").structured.vectors = [_vector("7", "0")]
+	_port(linked, "cpu", "pads_i").structured.struct_port_type_defs[0].type_name = (
+		"pad_pkg::gpio_t[7:0]"
+	)
+	_add_connection(linked, "c", ("uart", "pads_o"), ("cpu", "pads_i"))
+	assert "  pad_pkg::gpio_t [7:0] c;\n" in _module_text(linked, "soc_a")
+
+
+def test_net_driven_by_a_top_input_is_that_port(linked):
+	_struct(_port(linked, "uart", "rx_i"))
+	_struct(_top_port(linked, "uart_rx_i"))
+	_add_port(linked, "cpu", "pads_i", IN)
+	_add_connection(linked, "c", ("uart", "rx_i"), ("cpu", "pads_i"))
+	lines = _instance_lines(linked)
+	assert "    .rx_i(uart_rx_i)" in lines and "    .pads_i(uart_rx_i)" in lines
+
+
+@pytest.mark.parametrize(
+	"directions, message",
+	[
+		((IN, IN), "the net of ad hoc connection 'c' has no driver: uart.pads_o, cpu.pads_i are "
+			"all inputs, and one output must drive it"),
+		((OUT, OUT), "the net of ad hoc connection 'c' has 2 drivers, uart.pads_o, cpu.pads_i: a "
+			"net takes one output (SCR 6.9)"),
+	],
+)
+def test_net_without_exactly_one_driver_is_refused(linked, directions, message):
+	_pads(linked)
+	_port(linked, "uart", "pads_o").structured.direction = directions[0]
+	_port(linked, "cpu", "pads_i").structured.direction = directions[1]
+	_add_connection(linked, "c", ("uart", "pads_o"), ("cpu", "pads_i"))
+	with pytest.raises(ValueError, match=re.escape(message)):
+		_ad_hoc_nets(linked)
+
+
+def test_net_of_different_types_is_refused(linked):
+	_pads(linked)
+	_port(linked, "cpu", "pads_i").structured.struct_port_type_defs[0].type_name = "pad_pkg::b_t"
+	_add_connection(linked, "c", ("uart", "pads_o"), ("cpu", "pads_i"))
+	message = (
+		"ad hoc connection 'c' joins port 'pads_o' of instance 'uart' (pad_pkg::gpio_t) with port "
+		"'pads_i' of instance 'cpu' (pad_pkg::b_t): structured ports join only with the same type"
+	)
+	with pytest.raises(ValueError, match=re.escape(message)):
+		_ad_hoc_nets(linked)
+
+
+@pytest.mark.parametrize(
+	"name, message",
+	[
+		("uart_tx_o", "ad hoc connection 'uart_tx_o' has the same name as a top port"),
+		("uart", "ad hoc connection 'uart' has the same name as an instance"),
+		("2c", "ad hoc connection name '2c' in design"),
+	],
+)
+def test_net_name_rtlgen_cant_write_is_refused(linked, name, message):
+	_pads(linked)
+	_add_connection(linked, name, ("uart", "pads_o"), ("cpu", "pads_i"))
+	with pytest.raises(ValueError, match=re.escape(message)):
+		_ad_hoc_nets(linked)
+
+
+def test_net_name_taken_by_a_bus_net_is_refused(linked):
+	_pads(linked)
+	_add_connection(linked, "bus_to_uart_PADDR", ("uart", "pads_o"), ("cpu", "pads_i"))
+	message = "bus net 'bus_to_uart_PADDR' of interconnection 'bus_to_uart' has the same name as"
+	with pytest.raises(ValueError, match=re.escape(message + " ad hoc net 'bus_to_uart_PADDR'")):
 		_bus_nets(linked)

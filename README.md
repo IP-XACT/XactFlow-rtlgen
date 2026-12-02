@@ -19,7 +19,8 @@ same run by the same rules, and a bus interface of the top (`hierInterface`) is 
 to the instance's ports. Where the input gives no module name, the module is named after the
 component's VLNV name. A module parameter's value may be a SystemVerilog package name
 (`pkg::NAME`), written as it stands; ports of a packed struct type are declared with that type
-and connected whole to a top port; and an output on several bus nets, or on a bus net and in an
+and connected whole, to a top port or through a net of their type to other instances' ports;
+and an output on several bus nets, or on a bus net and in an
 ad hoc connection, drives the other nets with `assign`s. A module whose instances include
 decoders, components described as transparent bridges, also gets `<module>_addr_map_pkg.sv`
 with each window's base, size and end; a decoder takes its table from its own component's
@@ -66,9 +67,10 @@ rtlgen refuses, with a message, anything it does not handle yet (see `docs/decis
 - a top port it cannot declare: a transactional or array port, one with several vectors, or one
   named like an instance;
 - a structured port it cannot write: anything but a packed struct `in` or `out` with no
-  sub-ports or vectors and one type definition named `[pkg::]name[...]`; one in anything but an
-  ad hoc connection joining it whole to one top port of the same type and direction; a
-  structured input that nothing reaches;
+  sub-ports and one type definition named `[pkg::]name`, its packed dimensions in the `typeName`
+  or in `vectors` but not both; a net of structured ports with no driver or more than one, with
+  two top ports or ports of different types or dimensions, or with a tie, a part select, a
+  sub-port or a wire port; a structured input that nothing reaches;
 - an instance port it cannot leave open: an input that nothing reaches, or bits of one, and a
   bus interface with `connectionRequired` that no interconnection uses;
 - an ad hoc connection it cannot wire yet: whole ports of different widths, opposite bit orders,

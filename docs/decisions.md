@@ -1089,7 +1089,8 @@ interfaces of the top; item 3's default sizing superseded by D36 (2026-12-02)*
   such a design as an error, in the library and in `link()`, and refuse it before rtlgen runs.
 
 ## D32. Structured ports of a packed struct type
-*2026-12-01 · active · amends D13 item 2, D17 items 1 and 2, and D21 item 3, for packed structs*
+*2026-12-01 · active · amends D13 item 2, D17 items 1 and 2, and D21 item 3, for packed structs;
+item 1's refusal of `vectors` and item 3's limit superseded by D41 (2026-12-02)*
 
 - **Decision:** a structured port of a SystemVerilog packed struct type is declared with that
   type and connected whole.
@@ -1382,3 +1383,52 @@ same for top outputs in D30 item 3*
   5. Absolute addresses for each initiator, in one package per run.
 - **Revisit if:** a real input needs the system view (addresses as an initiator sees them), an
   index, or another naming scheme.
+
+## D41. Structured nets between instances, and packed dimensions in vectors
+*2026-12-02 · active · supersedes D32 item 1's refusal of `vectors` and item 3's limit to one
+instance port and one top port*
+
+- **Decision:** structured ports, as D32 accepts them, may also be joined between instances, and
+  may give their packed dimensions in `vectors`.
+  1. Dimensions: a structured port's packed dimensions may be in its `typeName`, as before, or in
+     its `vectors`, as XactFlow-sv writes them, worked out with the parameter values of the
+     instance or of the component that holds the design, like a wire port's range (D12). Then the
+     type and the dimensions are written: `obi_pkg::obi_req_t [3:0]`. Dimensions in both places
+     are refused, as their order would be a guess. A port's shape is its type and its dimensions,
+     wherever they are written, and D32 item 4's rule compares shapes.
+  2. Nets: connections that share a structured port are one net, as D9 item 2 has it for wire
+     ports, named after the first of them in design order.
+  3. Directions: a net has exactly one driver, an instance output or a top input, and any number
+     of readers, instance inputs or a top output. A net that reaches a top port is that port
+     (D15); any other is declared with its driver's type and no `wire` (D32 item 2's reason):
+     `obi_pkg::obi_req_t core_to_xbar_req;`.
+  4. Refused, naming the connection: two top ports on one net; no driver, or more than one (SCR
+     6.9); ports of different shapes; a net name that is not an identifier or is a top port's, an
+     instance's or a bus net's. Ties, part selects, sub-ports, wire ports in the connection, port
+     arrays and `inout` stay refused (D32).
+- **Why:** Maxime asked for it (in person, 2026-12-02), and designs made with XactFlow's own
+  importers need it: XactFlow-sv puts a struct port's packed dimensions in `vectors`, and
+  XactFlow-archidesc joins struct ports between any two instances, one ad hoc connection per pair,
+  so a fan-out is several connections sharing the output. In IEEE 1685-2022 a connection between
+  instances is an ordinary ad hoc connection: packed structured ports may be joined (6.15.23.2 a,
+  SCR 6.50) and must carry the same number of bits (SCR 6.24); the standard says nothing on how
+  the net is declared in SystemVerilog. XactFlow 0.5.1 checks SCR 6.50 and 6.24, but 6.24 leaves
+  out structured ports with no sub-ports, as it cannot count their bits, so rtlgen keeps D32 item
+  4's rule of the same type and dimensions. One driver is SCR 6.9's "one out port" per
+  connection, and a net with no driver would float. A variable declared with a struct type, with
+  one port driving it and several reading it, is legal SystemVerilog: Verilator and slang accept
+  it, also for a struct with 2-state members, where `wire` would not be. The net takes its
+  driver's type text, as the bits are the same whichever port's text is used and the driver
+  defines the value.
+- **Considered:**
+  1. One output and one input only: refuses archidesc's fan-out.
+  2. Any number of outputs, left to XactFlow's SCR 6.9 or to the compiler: a net with two drivers
+     would no longer be refused by name.
+  3. The `typeName` form only: refuses every design that XactFlow-sv imports with a packed array of
+     structs on a port.
+  4. Fan-out only as one connection listing all its ports: refuses archidesc's pairwise
+     connections for structured ports, but not for wire ports.
+- **Revisit if:** XactFlow learns to count a structured port's bits (from sub-ports or type
+  definitions), so that D32 item 4's rule could become SCR 6.24's; XactFlow's SCR 6.9 covers
+  structured nets, so that the two-driver check goes (D35); or a real input needs `inout`
+  structured ports, ties, part selects, or a net between two top ports.

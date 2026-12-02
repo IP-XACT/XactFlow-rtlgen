@@ -208,7 +208,11 @@ def _package_text(linked, package, windows):
 
 
 def _wire_line(net, width):
-	"""'  wire [W-1:0] <net>;', or with no range for one bit (D12)."""
+	"""'  wire [W-1:0] <net>;', or with no range for one bit (D12); for a structured net, whose
+	width is its type, '  <type> <net>;' with no 'wire', as for a structured top port (structured
+	nets decision 1, step 9b decision 2)."""
+	if isinstance(width, str):
+		return f"  {width} {net};\n"
 	return f"  wire [{width - 1}:0] {net};\n" if width > 1 else f"  wire {net};\n"
 
 
@@ -409,7 +413,7 @@ def _open_port(instance, port):
 	(_structured_type) and an array port."""
 	where = f"port '{port.name}' of instance '{instance.instance_name}'"
 	if port.structured is not None:
-		_structured_type(port, where)
+		_structured_type(port, where, _resolver(instance))
 	elif port.wire is None:
 		raise ValueError(f"{where} is not a wire port: transactional ports are not supported yet")
 	elif port.wire.direction is ipxact.Direction.PHANTOM:
@@ -696,7 +700,7 @@ def _ad_hoc_nets(linked):
 		sources[ad_hoc.name] = ad_hoc
 	_check_overlaps(linked)
 	_check_tied_ports(linked)
-	structured, structured_top = _structured_connections(linked)
+	structured, structured_top, structured_nets = _structured_connections(linked)
 	model = linked.component.model or ipxact.Model()
 	top_resolve = xactflow.parameter_resolver(linked.component.parameters)
 	top_names = {
@@ -825,8 +829,8 @@ def _ad_hoc_nets(linked):
 				for port, bits, carried in pieces:
 					reached.setdefault(port.name, []).append(bits)
 	for instance, connected in structured.items():
-		for port_name, top_name in connected.items():
-			ports.setdefault(instance, {})[port_name] = {None: top_name}
+		for port_name, net in connected.items():
+			ports.setdefault(instance, {})[port_name] = {None: net}
 	for port in model.ports:
 		if port.structured is not None and port.structured.direction is ipxact.Direction.OUT:
 			if port.name not in structured_top:  # step 9b decision 4
@@ -854,7 +858,7 @@ def _ad_hoc_nets(linked):
 				"reached by any connection, so nothing drives them: connect them, or tie them "
 				"with an ad hoc connection's tiedValue (a value or 'open')"
 			)
-	return nets, ports
+	return nets + structured_nets, ports
 
 
 def _ties(linked):
@@ -1848,17 +1852,25 @@ def _check_external(connection, external):
 
 
 def _structured_connections(linked):
-	"""The ad hoc connections that reach a structured port (step 9b): instance name -> {port name
-	-> the top port it is connected to}, and the names of the top ports they reach. Each joins one
-	instance port and one top port, whole and in the same direction, an output with an output or
-	an input with an input (decision 4), and the two must have the same type and packed
-	dimensions (decision 3, _structured_type). The instance port is connected straight to the
-	top port, as a net that reaches a top port is that port (decision 2). Anything else on a
-	structured port is refused, naming the connection: a tie, a part select, a sub-port, a wire
-	port in the connection, other ports, and a port in two connections."""
-	ports = {}
-	reached = set()
-	used = {}  # (instance name, or None for a top port, port name) -> its connection
+	"""The ad hoc connections that reach a structured port (step 9b, structured nets): instance
+	name -> {port name -> the net or top port it is connected to}, the names of the top ports
+	they reach, and the (net name, type) of each net to declare, in design order. Connections that
+	share a structured port are one net (structured nets decision 3, as D9 item 2), with exactly
+	one driver, an instance output or a top input, and any number of readers, instance inputs or
+	a top output (decision 1). Every port on a net has the same type and packed dimensions (step
+	9b decision 3, _structured_type). A net that reaches a top port is that port (step 9b
+	decision 2, as D15); any other is declared with its driver's type, as _wire_line writes it,
+	and named after its first connection in design order. Refused, naming the connection: a tie,
+	a part select, a sub-port, a wire port in the connection, an array port; and for a net: two
+	top ports, no driver or two, different types, and a name that is not an identifier or is a
+	top port's or an instance's."""
+	model = linked.component.model or ipxact.Model()
+	top_names = {
+		port.name for port in model.ports
+		if port.wire is None or port.wire.direction is not ipxact.Direction.PHANTOM
+	}
+	top_resolve = xactflow.parameter_resolver(linked.component.parameters)
+	ends = {}  # connection name -> [(instance name, or None for a top port, its end)]
 	for connection in linked.design.ad_hoc_connections:
 		name = connection.name
 		if not _is_structured(linked, name):
@@ -1866,15 +1878,17 @@ def _structured_connections(linked):
 		label = f"ad hoc connection '{name}'"
 		references = _ad_hoc_references(linked, name)
 		externals = linked.ad_hoc_external_ports.get(name, [])
-		ends = [(r.instance.instance_name, r) for r in references] + [(None, e) for e in externals]
+		connection_ends = (
+			[(r.instance.instance_name, r) for r in references] + [(None, e) for e in externals]
+		)
 		if connection.tied_value is not None:
-			instance, end = next((i, e) for i, e in ends if e.port.structured is not None)
+			instance, end = next((i, e) for i, e in connection_ends if e.port.structured is not None)
 			raise ValueError(
 				f"{label} ties {_port_text(instance, end.port.name, None)}, a structured port: "
 				"ties on structured ports are not supported yet, as rtlgen can't size a constant "
 				"for a type it doesn't know"
 			)
-		for instance, end in ends:
+		for instance, end in connection_ends:
 			where = _port_text(instance, end.port.name, None)
 			if end.port.structured is None:
 				raise ValueError(
@@ -1898,55 +1912,130 @@ def _structured_connections(linked):
 					f"{label} connects a sub-port of {where} (subPortReference): sub-ports of "
 					"structured ports are not supported yet"
 				)
-			other = used.setdefault((instance, end.port.name), name)
-			if other != name:
-				raise ValueError(
-					f"{where}, a structured port, is in ad hoc connections '{other}' and '{name}': "
-					"a structured port joins one other port only, for now"
+		ends[name] = connection_ends
+	# Connections that share a port are one net (decision 3).
+	parent = {name: name for name in ends}
+
+	def root(name):
+		while parent[name] != name:
+			name = parent[name]
+		return name
+
+	first = {}  # (instance name or None, port name) -> the first connection that has it
+	for name, connection_ends in ends.items():
+		for instance, end in connection_ends:
+			key = (instance, end.port.name)
+			if key in first:
+				parent[root(name)] = root(first[key])
+			else:
+				first[key] = name
+	groups = {}
+	for name in ends:
+		groups.setdefault(root(name), []).append(name)
+	ports = {}
+	reached = set()
+	nets = []
+	for group in groups.values():
+		if len(group) == 1:
+			label = f"ad hoc connection '{group[0]}'"
+		else:
+			label = (
+				"ad hoc connections " + ", ".join(f"'{m}'" for m in group)
+				+ " (one net: they share a port)"
+			)
+		on_net = {}  # (instance name or None, port name) -> (instance name, end), once each
+		for name in group:
+			for instance, end in ends[name]:
+				on_net.setdefault((instance, end.port.name), (instance, end))
+		shapes = []
+		for instance, end in on_net.values():
+			where = _port_text(instance, end.port.name, None)
+			if instance is None:
+				written, shape = _structured_type(
+					end.port, f"{where} of component {linked.component.vlnv}", top_resolve
 				)
-		if len(references) != 1 or len(externals) != 1:
-			listed = ", ".join(_port_text(instance, end.port.name, None) for instance, end in ends)
+			else:
+				written, shape = _structured_type(end.port, where, _resolver(end.instance))
+			shapes.append((instance, end, where, written, shape))
+		_, _, first_where, first_written, first_shape = shapes[0]
+		for _, _, where, written, shape in shapes[1:]:
+			if shape != first_shape:
+				raise ValueError(
+					f"{label} joins {first_where} ({first_written}) with {where} ({written}): "
+					"structured ports join only with the same type and the same packed "
+					"dimensions, one-element ones aside, as rtlgen can't count a type's bits"
+				)
+		tops = [end.port.name for instance, end, *_ in shapes if instance is None]
+		if len(tops) > 1:
 			raise ValueError(
-				f"{label} joins {listed}: structured ports are joined only one instance port with "
-				"one top port, for now"
+				f"the net of {label} joins top ports " + ", ".join(f"'{t}'" for t in tops)
+				+ ": a net between top ports is not supported yet"
 			)
-		reference, external = references[0], externals[0]
-		instance = reference.instance.instance_name
-		inner = _port_text(instance, reference.port.name, None)
-		outer = _port_text(None, external.port.name, None)
-		inner_type, inner_shape = _structured_type(reference.port, inner)
-		outer_type, outer_shape = _structured_type(
-			external.port, f"{outer} of component {linked.component.vlnv}"
-		)
-		if inner_shape != outer_shape:
+		outputs = [
+			(f"{instance}.{end.port.name}", written) for instance, end, _, written, _ in shapes
+			if instance is not None and end.port.structured.direction is ipxact.Direction.OUT
+		]
+		inputs = [
+			f"{instance}.{end.port.name}" for instance, end, *_ in shapes
+			if instance is not None and end.port.structured.direction is ipxact.Direction.IN
+		]
+		top = next((end.port for instance, end, *_ in shapes if instance is None), None)
+		if top is not None and top.structured.direction is ipxact.Direction.IN and outputs:
 			raise ValueError(
-				f"{label} joins {inner} ({inner_type}) with {outer} ({outer_type}): structured "
-				"ports join only with the same type and the same packed dimensions, one-element "
-				"ones aside, as rtlgen can't count a type's bits"
+				f"{label} drives top input '{top.name}' from instance output "
+				f"{', '.join(where for where, written in outputs)}: the input is driven from "
+				"outside the module"
 			)
-		directions = (reference.port.structured.direction, external.port.structured.direction)
-		if directions == (ipxact.Direction.OUT, ipxact.Direction.IN):
+		if top is not None and top.structured.direction is ipxact.Direction.OUT and not outputs:
 			raise ValueError(
-				f"{label} drives top input '{external.port.name}' from instance output "
-				f"{instance}.{reference.port.name}: the input is driven from outside the module"
+				f"{label} reaches top output '{top.name}', but no output drives it: "
+				f"{', '.join(inputs)} {'is an input' if len(inputs) == 1 else 'are inputs'}"
 			)
-		if directions == (ipxact.Direction.IN, ipxact.Direction.OUT):
+		if top is None and not outputs:
 			raise ValueError(
-				f"{label} reaches top output '{external.port.name}', but no output drives it: "
-				f"{instance}.{reference.port.name} is an input"
+				f"the net of {label} has no driver: {', '.join(inputs)} "
+				f"{'is an input' if len(inputs) == 1 else 'are all inputs'}, and one output must "
+				"drive it"
 			)
-		ports.setdefault(instance, {})[reference.port.name] = external.port.name
-		reached.add(external.port.name)
-	return ports, reached
+		if len(outputs) > 1:
+			raise ValueError(
+				f"the net of {label} has {len(outputs)} drivers, "
+				f"{', '.join(where for where, written in outputs)}: a net takes one output "
+				"(SCR 6.9)"
+			)
+		if top is not None:
+			net = top.name
+			reached.add(net)
+		else:
+			net = group[0]
+			_check_name(net, f"ad hoc connection name '{net}' in design {linked.vlnv}")
+			if net in top_names:
+				raise ValueError(
+					f"ad hoc connection '{net}' has the same name as a top port: "
+					"its net and the port would clash in the module"
+				)
+			if net in linked.instances:
+				raise ValueError(
+					f"ad hoc connection '{net}' has the same name as an instance: its net and the "
+					"instance would clash in the module"
+				)
+			nets.append((net, outputs[0][1]))
+		for instance, end, *_ in shapes:
+			if instance is not None:
+				ports.setdefault(instance, {})[end.port.name] = net
+	return ports, reached, nets
 
 
-def _structured_type(port, where):
-	"""A structured port's type: its typeName as rtlgen writes it, as it stands, and what decides
-	which ports it joins (step 9b decision 3): the type, '[pkg::]name', with the size and bit
-	order of each packed dimension that has more than one element. Only a packed struct with a
-	direction of in or out, no subPorts and no vectors, and one structPortTypeDef with a typeName
-	of that form and no typeParameters is supported (decision 1): anything else is refused, led
-	by where."""
+def _structured_type(port, where, resolve):
+	"""A structured port's type as rtlgen writes it, and what decides which ports it joins (step
+	9b decision 3): the type, '[pkg::]name', with the size and bit order of each packed dimension
+	that has more than one element. Only a packed struct with a direction of in or out, no
+	subPorts, and one structPortTypeDef with a typeName of that form and no typeParameters is
+	supported (decision 1): anything else is refused, led by where. Its packed dimensions are
+	either in its typeName, which is then written as it stands, or in its vectors, worked out with
+	resolve, as XactFlow-sv writes them (structured nets decision 2), and then written after the
+	type: 'pkg::t [7:0][1:0]'. Dimensions in both places are refused: their order would be a
+	guess."""
 	structured = port.structured
 	if structured.struct_type != "struct":
 		raise ValueError(
@@ -1967,10 +2056,6 @@ def _structured_type(port, where):
 		raise ValueError(
 			f"{where} lists its sub-ports (subPorts): structs with sub-ports are not supported yet"
 		)
-	if structured.vectors:
-		raise ValueError(
-			f"{where} has vectors: give a struct's packed dimensions in its typeName, for now"
-		)
 	definitions = structured.struct_port_type_defs
 	if len(definitions) != 1:
 		raise ValueError(
@@ -1986,15 +2071,25 @@ def _structured_type(port, where):
 			f"{where} has typeName '{type_name}': only a type, '[pkg::]name', followed by packed "
 			"dimensions '[<number>:<number>]' is supported yet"
 		)
+	dimensions = [
+		(int(left), int(right)) for left, right in _DIMENSION.findall(match.group("dimensions"))
+	]
+	written = type_name
+	if structured.vectors:
+		if dimensions:
+			raise ValueError(
+				f"{where} has packed dimensions both in its typeName '{type_name}' and in its "
+				"vectors: give them in one place, as their order would be a guess"
+			)
+		dimensions = [
+			_range_bounds(vector, resolve, f"{where}, vector {index}")
+			for index, vector in enumerate(structured.vectors)
+		]
+		written = f"{match.group('type')} " + "".join(f"[{left}:{right}]" for left, right in dimensions)
 	shape = tuple(
-		(abs(left - right) + 1, left > right)
-		for left, right in (
-			(int(left), int(right))
-			for left, right in _DIMENSION.findall(match.group("dimensions"))
-		)
-		if left != right
+		(abs(left - right) + 1, left > right) for left, right in dimensions if left != right
 	)
-	return type_name, (match.group("type"), shape)
+	return written, (match.group("type"), shape)
 
 
 def _port_range(port, resolve, owner):
@@ -2254,7 +2349,7 @@ def _top_port_lines(linked):
 	for port in model.ports:
 		where = f"top port '{port.name}' of component {component.vlnv}"
 		if port.structured is not None:
-			type_name, _ = _structured_type(port, where)
+			type_name, _ = _structured_type(port, where, resolve)
 		elif port.wire is None:
 			raise ValueError(
 				f"{where} is not a wire port: transactional ports are not supported yet"
