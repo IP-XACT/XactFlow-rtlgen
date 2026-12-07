@@ -5,7 +5,7 @@ import pytest
 
 from conftest import xactflow_errors
 from rtlgen import RtlExporter, _ad_hoc_nets, _instance_lines
-from rtlgen.wiring import _ad_hoc_groups
+from rtlgen.ad_hoc import _ad_hoc_groups
 
 
 IRQ = "uart_irq_o_to_cpu_irq_i"

@@ -1,5 +1,5 @@
 """What several modules share: the name and value patterns, the name check, the parameter
-resolver, package names, ranges, whole numbers and structured types."""
+resolver, package names, ranges and bits, whole numbers and structured types."""
 
 import dataclasses
 import re
@@ -53,6 +53,88 @@ def _check_name(name, what):
 		)
 
 
+def _runs(bounds, selections):
+	"""The bits of a port with bounds (left, right), from its left bit down, as runs (bits,
+	reached): each (left, right) in selections, which must not overlap, with reached True, and
+	each run of bits between them that none covers, with reached False."""
+	left, right = bounds
+	step = -1 if left > right else 1
+	order = list(range(left, right + step, step))
+	owner = {}
+	for bits in selections:
+		for bit in range(bits[0], bits[1] + step, step):
+			owner[bit] = bits
+	runs = []
+	index = 0
+	while index < len(order):
+		bits = owner.get(order[index])
+		if bits is None:
+			end = index
+			while end + 1 < len(order) and order[end + 1] not in owner:
+				end += 1
+			runs.append(((order[index], order[end]), False))
+			index = end + 1
+		else:
+			runs.append((bits, True))
+			index += abs(bits[0] - bits[1]) + 1
+	return runs
+
+
+def _port_text(instance, port, bits):
+	""""port '<port>' of instance '<instance>'", or "top port '<port>'" for instance None, led by
+	"bits [<left>:<right>] of " for part of it."""
+	text = f"top port '{port}'" if instance is None else f"port '{port}' of instance '{instance}'"
+	return text if bits is None else f"bits [{bits[0]}:{bits[1]}] of {text}"
+
+
+def _top_slice(port, bits):
+	"""How a top port, or the bits of it a connection selects, is written in the module: '<port>',
+	'<port>[<left>:<right>]', or '<port>[<bit>]' for one bit (step 7e decision 1)."""
+	if bits is None:
+		return port
+	if bits[0] == bits[1]:
+		return f"{port}[{bits[0]}]"
+	return f"{port}[{bits[0]}:{bits[1]}]"
+
+
+def _part_select_bits(part_select, port, resolve, owner, range_resolve, where):
+	"""The bits of a port that a partSelect selects (step 7d decision 3): None for the whole
+	port, or (left, right) in the port's numbering. The port's bounds are worked out with resolve,
+	its owner's parameters, and the range's with range_resolve. The range must lie inside the
+	port's bounds and run the same way as them, or be one bit; one that covers the whole port is
+	the whole port. Indices, a partSelect with no range and one on a port with no vector are
+	refused, each message led by where."""
+	if part_select.indices:
+		raise ValueError(
+			f"{where} by indices (partSelect): indices pick array elements, and port arrays are "
+			"not supported yet"
+		)
+	if part_select.range is None:
+		raise ValueError(f"{where}, but its partSelect has no range")
+	bounds = _port_range(port, resolve, owner)
+	if bounds is None:
+		raise ValueError(f"{where}, but the port is one bit with no range to select from")
+	left, right = _range_bounds(part_select.range, range_resolve, where)
+	low, high = sorted(bounds)
+	if not (low <= left <= high and low <= right <= high):
+		raise ValueError(
+			f"{where} [{left}:{right}], outside the port's bounds [{bounds[0]}:{bounds[1]}]"
+		)
+	if left != right and (left > right) != (bounds[0] > bounds[1]):
+		raise ValueError(
+			f"{where} [{left}:{right}], which runs against the port's [{bounds[0]}:{bounds[1]}]: "
+			"not supported"
+		)
+	if (left, right) == tuple(bounds):
+		return None
+	return (left, right)
+
+
+def _range_text(bits):
+	"""'[<left>:<right>]', or 'the whole port' for None."""
+	return "the whole port" if bits is None else f"[{bits[0]}:{bits[1]}]"
+
+
 def _range_bounds(bounds_range, resolve, where):
 	"""The (left, right) of a range, worked out with resolve: whole numbers of 0 or more (step 7d
 	decision 3), else refused, with where leading the message."""
@@ -72,6 +154,13 @@ def _range_bounds(bounds_range, resolve, where):
 			)
 		selected.append(value)
 	return tuple(selected)
+
+
+def _overlaps(first, second):
+	"""Whether two bit ranges (left, right) share a bit, where None is the whole port."""
+	if first is None or second is None:
+		return True
+	return max(min(first), min(second)) <= min(max(first), max(second))
 
 
 def _whole_number(text, resolve, what, kind="a tie value"):
@@ -94,6 +183,22 @@ def _whole_number(text, resolve, what, kind="a tie value"):
 	if value < 0:
 		raise ValueError(f"{what}, which works out to {value}: {kind} can't be negative")
 	return value
+
+
+def _constant(value, width):
+	"""value as a constant of width bits: in hex ('16'hff'), or in binary for one bit ('1'b0')."""
+	return f"1'b{value}" if width == 1 else f"{width}'h{value:x}"
+
+
+def _bit_runs(bits):
+	"""Bit numbers as runs (high, low) of consecutive bits, from the highest."""
+	runs = []
+	for bit in sorted(bits, reverse=True):
+		if runs and runs[-1][1] == bit + 1:
+			runs[-1] = (runs[-1][0], bit)
+		else:
+			runs.append((bit, bit))
+	return runs
 
 
 def _structured_type(port, where, resolve):

@@ -4,7 +4,9 @@ import ipxact
 import xactflow
 
 from .helpers import _MARKER
-from .wiring import _ad_hoc_nets, _assign_lines, _bus_nets, _port_connections
+from .ad_hoc import _ad_hoc_nets
+from .bus import _bus_nets
+from .wiring import _assign_lines, _port_connections
 from .components import (
 	_instance_instantiation,
 	_instance_lines,
