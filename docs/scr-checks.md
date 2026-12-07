@@ -25,7 +25,7 @@ over from 0.5.0's list (6.24, 6.1 and 6.9) are gone from rtlgen (D42).
    - **Same values.** rtlgen works out widths and ranges with the design's parameter values. A
      single-document check sees only the parameters' defaults, so a check that depends on
      values is covered only when XactFlow also runs it after configuration.
-3. Remove rtlgen's check and its tests, and update this file and the README's refusal list.
+3. Remove rtlgen's check and its tests, and update this file.
 
 ## The checks
 
