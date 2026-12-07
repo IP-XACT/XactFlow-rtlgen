@@ -101,8 +101,7 @@ rtlgen refuses, with a message, anything it does not handle yet (see `docs/decis
 
 ## Docs
 
-- `docs/decisions.md`: the decisions that shape the exporter, why they were made, and what
-  would reopen them.
+- `docs/decisions.md`: the decisions that shape the exporter, in short.
 - `docs/scr-checks.md`: the checks rtlgen makes that an IEEE 1685 semantic consistency rule
   covers, each to be removed once XactFlow checks that rule (D35).
 
