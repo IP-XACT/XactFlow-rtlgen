@@ -108,7 +108,7 @@ def _module_name(linked):
 			"supported yet"
 		)
 	component = linked.component
-	if component is None:  # D1 item 2
+	if component is None:  # D1
 		raise ValueError(
 			f"no component in the library holds design {linked.vlnv}: add the component that "
 			"holds it (with archidesc, the --then component output)"
@@ -118,7 +118,7 @@ def _module_name(linked):
 	component_instantiations = {i.name: i for i in model.component_instantiations}
 
 	# View name -> module name, for each view whose designInstantiationRef leads to the
-	# design (D1 item 1), each of which must give a name (D1 item 3).
+	# design, each of which must give a name (D1).
 	names = {}
 	for view in model.views:
 		design_instantiation = design_instantiations.get(view.design_instantiation_ref)
@@ -136,12 +136,12 @@ def _module_name(linked):
 			)
 		names[view.name] = _module_of(component, instantiation)
 
-	if not names:  # D1 item 6
+	if not names:  # D1
 		raise ValueError(
 			f"no view of component {component.vlnv} instantiates design {linked.vlnv} through a "
 			"designInstantiationRef (a view through a design configuration is not supported yet)"
 		)
-	if len(set(names.values())) > 1:  # D1 item 4
+	if len(set(names.values())) > 1:  # D1
 		listed = ", ".join(f"view '{view}' gives '{name}'" for view, name in names.items())
 		raise ValueError(
 			f"the views of component {component.vlnv} instantiating design {linked.vlnv} give "
@@ -334,7 +334,7 @@ def _sub_design(linked, instance):
 
 def _component_instantiation(view, component_instantiations, where):
 	"""The component instantiation a view's componentInstantiationRef names, refusing one that
-	does not exist (D1 item 3, and D4 for instances). One with no moduleName is accepted: the
+	does not exist (D1, and D4 for instances). One with no moduleName is accepted: the
 	module is then the component's VLNV name (_module_of, step 8a)."""
 	component_instantiation = component_instantiations.get(view.component_instantiation_ref)
 	if component_instantiation is None:

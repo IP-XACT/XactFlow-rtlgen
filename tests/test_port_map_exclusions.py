@@ -61,7 +61,7 @@ def test_excluded_port_connects_nothing(linked):  # 7.4.2
 def test_port_map_left_out_is_not_checked(linked):  # it connects nothing
 	port_map = _pslverr_map(linked, "uart")
 	port_map.is_informative = True
-	port_map.invert = True  # refused on a port map that connects (D20 item 4)
+	port_map.invert = True  # refused on a port map that connects (D20)
 	_pslverr(linked).wire.default_value = ipxact.Expression(value="0")
 	_bus_nets(linked)
 

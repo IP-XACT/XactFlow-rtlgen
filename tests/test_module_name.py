@@ -28,7 +28,7 @@ def test_the_example(linked):
 	assert _module_name(linked) == "soc_a"
 
 
-def test_no_containing_component_is_refused(linked):  # item 2
+def test_no_containing_component_is_refused(linked):  # D1
 	linked.component = None
 	with pytest.raises(ValueError, match="no component in the library holds design"):
 		_module_name(linked)
@@ -51,7 +51,7 @@ def test_component_name_that_is_not_an_identifier_is_refused(linked):  # step 8a
 		_module_name(linked)
 
 
-def test_view_referring_to_a_missing_instantiation_is_refused(linked):  # item 3
+def test_view_referring_to_a_missing_instantiation_is_refused(linked):  # D1
 	_model(linked).views[0].component_instantiation_ref = "nope"
 	with pytest.raises(ValueError, match="'nope', which the component does not have"):
 		_module_name(linked)
@@ -64,36 +64,36 @@ def test_instantiation_without_module_name_names_the_component(linked, missing):
 	assert _module_name(linked) == "soc_top"
 
 
-def test_two_views_with_the_same_name_are_accepted(linked):  # item 4
+def test_two_views_with_the_same_name_are_accepted(linked):  # D1
 	_add_view(linked, "soc_a")
 	assert _module_name(linked) == "soc_a"
 
 
-def test_two_views_with_different_names_are_refused(linked):  # item 4
+def test_two_views_with_different_names_are_refused(linked):  # D1
 	_add_view(linked, "soc_b")
 	with pytest.raises(ValueError, match="view 'hierarchical' gives 'soc_a', view 'second' gives 'soc_b'"):
 		_module_name(linked)
 
 
 @pytest.mark.parametrize("name", ["soc.a", "2soc", "soc-a", "soc a", "$soc"])
-def test_name_of_bad_form_is_refused(linked, name):  # D5 (was D1 item 5)
+def test_name_of_bad_form_is_refused(linked, name):  # D5
 	_model(linked).component_instantiations[0].module_name = name
 	with pytest.raises(ValueError, match="is not a legal SystemVerilog identifier"):
 		_module_name(linked)
 
 
 @pytest.mark.parametrize("name", ["_soc", "soc$a", "SoC_2"])
-def test_name_of_good_form_is_accepted(linked, name):  # D5 (was D1 item 5)
+def test_name_of_good_form_is_accepted(linked, name):  # D5
 	_model(linked).component_instantiations[0].module_name = name
 	assert _module_name(linked) == name
 
 
-def test_keyword_is_not_checked_yet(linked):  # D5 (was D1 item 5), deferred
+def test_keyword_is_not_checked_yet(linked):  # D5, deferred
 	_model(linked).component_instantiations[0].module_name = "module"
 	assert _module_name(linked) == "module"
 
 
-def test_no_view_instantiating_the_design_is_refused(linked):  # item 6
+def test_no_view_instantiating_the_design_is_refused(linked):  # D1
 	_model(linked).views[0].design_instantiation_ref = None
 	with pytest.raises(ValueError, match="no view of component .* instantiates design"):
 		_module_name(linked)

@@ -296,7 +296,7 @@ def _port_range(port, resolve, owner):
 
 def _resolver(instance):
 	"""The resolver for an instance's values: its component's parameters, with the design's
-	overrides in place (D6 item 2)."""
+	overrides in place (D6)."""
 	overrides = instance.source.component_ref.config_element_values
 	parameter_ids = {p.parameter_id for p in instance.component.parameters}
 	for reference_id in overrides:

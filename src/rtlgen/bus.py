@@ -362,7 +362,7 @@ def _net_slice(net, carried, high):
 
 
 def _check_bus_bits(net, sides):
-	"""Refuse what a bus net can't carry, from its two sides as (end, pieces) (D19 item 3, by
+	"""Refuse what a bus net can't carry, from its two sides as (end, pieces) (D19, by
 	logical bits since step 7g): two inputs or two outputs on the same logical bits
 	(_check_bus_directions), and an input whose logical bits only its own end maps, which
 	nothing drives (step 7g decision 2). An output's or inout's bits that only its own end maps
@@ -391,7 +391,7 @@ def _check_bus_bits(net, sides):
 def _add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what):
 	"""Connect the bits of an instance port that a port map maps, piece (port, bits, logical
 	bits), to expression, which what names, in ports (_bus_nets), with owners keeping what each
-	is. Bits that an ad hoc connection or another bus piece also reaches are refused (D19 item 5
+	is. Bits that an ad hoc connection or another bus piece also reaches are refused (D19
 	and step 7c decision 6, by bits since step 7g decision 3): a port bit takes one expression."""
 	instance = end.instance.instance_name
 	port, bits, _ = piece
@@ -537,7 +537,7 @@ def _logical_width(port, mode, resolve, where):
 
 
 def _check_bus_directions(net, sides):
-	"""Refuse a bus net that nothing drives or that two outputs drive (D19 item 3). An inout on
+	"""Refuse a bus net that nothing drives or that two outputs drive (D19). An inout on
 	either side is accepted."""
 	directions = []
 	for end, name in sides:

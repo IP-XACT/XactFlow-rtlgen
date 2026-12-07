@@ -169,7 +169,7 @@ def test_top_range_rtlgen_cant_select_is_refused(library, left, right, message):
 		_ad_hoc_nets(_link(library))
 
 
-def test_top_ports_bounds_take_the_components_parameters(library):  # D14, D8 item 3
+def test_top_ports_bounds_take_the_components_parameters(library):  # D14, D8
 	linked = _link(library)
 	baudrate = copy.copy(linked.instances["uart"].component.parameters[0])  # BAUDRATE = 115200
 	linked.component.parameters.append(baudrate)

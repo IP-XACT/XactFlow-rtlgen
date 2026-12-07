@@ -11,7 +11,7 @@ def _structured_connections(linked):
 	"""The ad hoc connections that reach a structured port (step 9b, structured nets): instance
 	name -> {port name -> the net or top port it is connected to}, the names of the top ports
 	they reach, and the (net name, type) of each net to declare, in design order. Connections that
-	share a structured port are one net (structured nets decision 3, as D9 item 2), with one
+	share a structured port are one net (structured nets decision 3, as D9), with one
 	driver, an instance output or a top input, and any number of readers, instance inputs or a
 	top output (decision 1): a net with no driver is refused here, one with two is SCR 6.9's,
 	which XactFlow checks (D42). Every packed port on a net has the same type and packed

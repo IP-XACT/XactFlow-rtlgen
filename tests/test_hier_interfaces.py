@@ -155,7 +155,7 @@ def test_top_bus_interface_rtlgen_cant_wire_is_refused(library):  # checked as a
 	_refused(library, "bus interface 'apb' of the top component example.org:design:soc_a")
 
 
-def test_top_port_map_rtlgen_cant_wire_is_refused(library):  # D20 item 4, on the top side
+def test_top_port_map_rtlgen_cant_wire_is_refused(library):  # D20, on the top side
 	_export_uart(library)
 	_top_bus(library).abstraction_types[0].port_maps[0].invert = True
 	_refused(library, "of the top component example.org:design:soc_a.component:1.0 in")

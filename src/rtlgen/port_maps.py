@@ -105,7 +105,7 @@ def _logical_bits(port_map, width, resolve, maps):
 
 
 def _check_interconnection(linked, interconnection):
-	"""Refuse an interconnection that rtlgen can't wire yet (D20 items 2 and 3). Since step 8c an
+	"""Refuse an interconnection that rtlgen can't wire yet (D20). Since step 8c an
 	interconnection may reach a bus interface of the top through a hierInterface: with one
 	instance's bus interface of the same mode, an initiator or a target (IEEE 1685-2022 SCR 2.4
 	to 2.9), the top's bus interface checked as an instance's is."""
@@ -189,7 +189,7 @@ def _wired_port_maps(bus_interface, excluded):
 
 def _check_port_maps(where, bus_interface, excluded, ports, owner):
 	"""Refuse a port map of a bus interface, an instance's or the top's (step 8c), that rtlgen
-	can't wire yet (D20 item 4), ports being its component's, which owner names. Ranges,
+	can't wire yet (D20), ports being its component's, which owner names. Ranges,
 	partSelects and repeated maps are checked in _port_map_pieces (step 7g). Informative and
 	excluded port maps are left out, as they connect nothing (_wired_port_maps, step 7h)."""
 	ports = {port.name: port for port in ports}

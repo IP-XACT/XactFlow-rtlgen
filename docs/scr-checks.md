@@ -49,7 +49,7 @@ over from 0.5.0's list (6.24, 6.1 and 6.9) are gone from rtlgen (D42).
 - Refusals that also refuse valid input, such as an interconnection's modes (SCR 2.4 to 2.10
   forbid some pairs, and rtlgen cannot write the rest yet), broadcast (SCR 2.17), directions on a
   bus net (SCR 6.5 to 6.7, 6.9), or a value that cannot be worked out (SCR 5.17 to 5.19).
-- The value rules for ties and defaults (D22 item 7): IEEE 1685-2022 C.7.10.2 says a tool
+- The value rules for ties and defaults (D22): IEEE 1685-2022 C.7.10.2 says a tool
   "should attempt to cast" a value, so refusing a negative, real or too-big value is rtlgen's own
   choice, not an SCR's.
 - Input that rtlgen accepts against an SCR: a module parameter value `pkg::NAME` breaks SCR 5.1

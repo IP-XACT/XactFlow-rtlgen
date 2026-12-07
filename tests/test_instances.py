@@ -51,7 +51,7 @@ def test_the_example_lines(linked):  # design order, 2-space indent, as in EXPEC
 	assert _instance_lines(linked) == body[: -len("endmodule\n")]
 
 
-def test_view_without_references_is_ignored(linked):  # item 1
+def test_view_without_references_is_ignored(linked):  # D4
 	_model(linked).views.append(ipxact.View(name="docs"))
 	assert _instance_instantiation(_cpu(linked)).module_name == "cpu"
 
@@ -94,7 +94,7 @@ def test_hierarchical_views_referencing_different_designs_are_refused(linked):
 		_instance_lines(linked)
 
 
-def test_view_referring_to_a_missing_instantiation_is_refused(linked):  # item 3
+def test_view_referring_to_a_missing_instantiation_is_refused(linked):  # D4
 	_model(linked).views[0].component_instantiation_ref = "nope"
 	with pytest.raises(ValueError, match="'nope', which the component does not have"):
 		_instance_instantiation(_cpu(linked)).module_name
@@ -116,50 +116,50 @@ def test_component_name_that_is_not_an_identifier_is_refused(linked):  # step 8a
 		_instance_lines(linked)
 
 
-def test_no_view_with_component_instantiation_ref_is_refused(linked):  # item 4
+def test_no_view_with_component_instantiation_ref_is_refused(linked):  # D4
 	_model(linked).views[0].component_instantiation_ref = None
 	with pytest.raises(ValueError, match="no view of component .* has a componentInstantiationRef"):
 		_instance_instantiation(_cpu(linked)).module_name
 
 
-def test_no_model_is_refused(linked):  # item 4
+def test_no_model_is_refused(linked):  # D4
 	_cpu(linked).component.model = None
 	with pytest.raises(ValueError, match="has a componentInstantiationRef"):
 		_instance_instantiation(_cpu(linked)).module_name
 
 
-def test_two_views_with_the_same_name_are_accepted(linked):  # item 5
+def test_two_views_with_the_same_name_are_accepted(linked):  # D4
 	_add_view(linked, "cpu")
 	assert _instance_instantiation(_cpu(linked)).module_name == "cpu"
 
 
-def test_two_views_with_different_names_are_refused(linked):  # item 5
+def test_two_views_with_different_names_are_refused(linked):  # D4
 	_add_view(linked, "cpu2")
 	with pytest.raises(ValueError, match="view 'rtl_view' gives 'cpu', view 'second' gives 'cpu2'"):
 		_instance_instantiation(_cpu(linked)).module_name
 
 
 @pytest.mark.parametrize("language", ["systemverilog", "SystemVerilog", " systemverilog ", None, ""])
-def test_systemverilog_or_no_language_is_accepted(linked, language):  # item 6
+def test_systemverilog_or_no_language_is_accepted(linked, language):  # D4
 	_model(linked).component_instantiations[0].language = language
 	assert _instance_instantiation(_cpu(linked)).module_name == "cpu"
 
 
 @pytest.mark.parametrize("language", ["verilog", "Verilog", "vhdl"])
-def test_other_language_is_refused(linked, language):  # item 6
+def test_other_language_is_refused(linked, language):  # D4
 	_model(linked).component_instantiations[0].language = language
 	with pytest.raises(ValueError, match=f"is in language '{language}': only SystemVerilog"):
 		_instance_instantiation(_cpu(linked)).module_name
 
 
-def test_virtual_component_is_refused(linked):  # item 7
+def test_virtual_component_is_refused(linked):  # D4
 	_model(linked).component_instantiations[0].is_virtual = True
 	with pytest.raises(ValueError, match="is virtual .* virtual components are not supported yet"):
 		_instance_instantiation(_cpu(linked)).module_name
 
 
 @pytest.mark.parametrize("name", ["c.p.u", "2cpu", "cpu-0", "cpu 0"])
-def test_module_name_of_bad_form_is_refused(linked, name):  # item 8, D5
+def test_module_name_of_bad_form_is_refused(linked, name):  # D5
 	_model(linked).component_instantiations[0].module_name = name
 	with pytest.raises(ValueError, match="module name .* is not a legal SystemVerilog identifier"):
 		_instance_instantiation(_cpu(linked)).module_name

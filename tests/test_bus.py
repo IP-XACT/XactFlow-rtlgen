@@ -222,13 +222,13 @@ def test_bus_net_joins_ports_of_other_widths_and_bit_orders(linked, left, right,
 	assert ports["uart"]["paddr_i"] == {None: written}
 
 
-def test_bus_net_with_shifted_bounds_is_accepted(linked):  # D12 item 2
+def test_bus_net_with_shifted_bounds_is_accepted(linked):  # D12
 	_uart_port(linked, "paddr_i").wire.vectors = [_vector("32", "1")]
 	groups, _ = _bus_nets(linked)
 	assert dict(groups[2][1])["bus_to_uart_PADDR"] == 32
 
 
-def test_bus_net_width_uses_each_instances_parameters(linked):  # D12 item 1
+def test_bus_net_width_uses_each_instances_parameters(linked):  # D12
 	_uart_port(linked, "paddr_i").wire.vectors = [_vector("BAUDRATE/300-1", "0")]  # 9600/300 = 32
 	groups, _ = _bus_nets(linked)
 	assert dict(groups[2][1])["bus_to_uart_PADDR"] == 32
