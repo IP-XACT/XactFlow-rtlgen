@@ -34,18 +34,17 @@ def _bus_nets(linked):
 
 
 def _bus_wiring(linked):
-	"""The bus nets (steps 6, 7f, 7g): for each interconnection in design order, (its name,
-	[(net name, width), ...]), and instance name -> {port name -> {bits -> expression}}, with
-	bits None for the whole port or the (left, right) a port map's partSelect selects, and the
-	expression a net, a slice of one, or the constant of a default. Each logical port that both
-	ends map is one net, named <interconnection>_<logical port>, in the first end's port-map
-	order (D18), numbered like the logical port and covering every logical bit either end maps
-	(step 7g decision 1): each port map is connected to the net's slice of the logical bits it
-	carries (_net_slice). A logical port that only one end maps makes no net: its input may take
-	the abstraction definition's default value (step 7f, _one_end_default). The checks are D19's
-	(_check_bus_bits, _add_bus_piece); what rtlgen can't wire yet is refused here and in
-	_check_interconnection, _check_port_maps and _port_map_pieces (D20). Also, for an output
-	that other nets share (step 9c, _add_net_piece), net -> what drives it, for each assign to
+	"""The bus nets: for each interconnection in design order, (its name, [(net name, width),
+	...]), and instance name -> {port name -> {bits -> expression}}, with bits None for the whole
+	port or the (left, right) a port map's partSelect selects, and the expression a net, a slice of
+	one, or the constant of a default. Each logical port that both ends map is one net, named
+	<interconnection>_<logical port>, in the first end's port-map order (D18), numbered like the
+	logical port and covering every logical bit either end maps: each port map is connected to the
+	net's slice of the logical bits it carries (_net_slice). A logical port that only one end maps
+	makes no net: its input may take the abstraction definition's default value (_one_end_default).
+	The checks are D19's (_check_bus_bits, _add_bus_piece); what rtlgen can't wire yet is refused
+	here and in _check_interconnection, _check_port_maps and _port_map_pieces (D20). Also, for an
+	output that other nets share (_add_net_piece), net -> what drives it, for each assign to
 	write."""
 	groups = []
 	ports = {}
@@ -75,7 +74,7 @@ def _bus_wiring(linked):
 			)
 		names.add(interconnection.name)
 		_check_interconnection(linked, interconnection)
-		if interconnection.hier_interfaces:  # wired below, by _hier_wiring (step 8c)
+		if interconnection.hier_interfaces:  # wired below, by _hier_wiring
 			continue
 		first, second = interconnection.endpoints
 		first_pieces = _end_pieces(interconnection, first)
@@ -130,15 +129,14 @@ def _add_net_piece(
 	ports, owners, ad_hoc_bits, ad_hoc_ports, tied, shared, end, piece, net, expression, what
 ):
 	"""Connect a piece of an instance port to its slice of bus net net, expression, as
-	_add_bus_piece does, but for an output that other nets share (step 9c): the output is
-	connected to the first bus net it is on, in design order, and every other net it is on is
-	driven from that one by an assign, in shared (decision 1). Another bus net takes the whole
-	of the first one, for the same bits of the port, which must be the whole of both nets
-	(decision 2). An ad hoc net takes the bits of the bus net that its connection takes of the
-	port, and must have no other driver (decision 3, SCR 6.9). Those bits lie inside the bus
-	piece, which the port's connection writes, as _port_connections places bus pieces after ad
-	hoc ones. Refused: an output that is only part of a net it shares. An input or an
-	inout is placed as before, so one on several nets is refused in _add_bus_piece, as are other
+	_add_bus_piece does, but for an output that other nets share: the output is connected to the
+	first bus net it is on, in design order, and every other net it is on is driven from that one
+	by an assign, in shared. Another bus net takes the whole of the first one, for the same bits of
+	the port, which must be the whole of both nets. An ad hoc net takes the bits of the bus net
+	that its connection takes of the port, and must have no other driver (SCR 6.9). Those bits lie
+	inside the bus piece, which the port's connection writes, as _port_connections places bus
+	pieces after ad hoc ones. Refused: an output that is only part of a net it shares. An input or
+	an inout is placed as before, so one on several nets is refused in _add_bus_piece, as are other
 	overlaps."""
 	homes, assigns, drivers = shared
 	instance = end.instance.instance_name
@@ -210,17 +208,16 @@ def _logical_slice(bounds, carried, physical):
 
 def _hier_wiring(linked):
 	"""The wiring of each interconnection that reaches a bus interface of the top through a
-	hierInterface (step 8c): [(end, piece, expression, what)] for the instance's pieces, each
-	connected straight to the slice of a top port that carries the same logical bits (decision 1,
-	IEEE 1685-2022 6.5.5.2), and top port slice -> constant for each top output that takes its
-	logical port's default (decision 3). The rules between the two sides are those between two
-	instances (decision 3): an instance output on a top input, and an instance input on a top
-	output, are refused; a logical port only the instance maps follows step 7f
-	(_one_end_default), and its input bits that the top does not map are refused where the port
-	is written (_port_expression); a logical port only the top maps leaves a top input unused and
-	gives a top output its default (_top_default); top output bits that only the top maps are
-	refused. Top port bits that an ad hoc connection or another interconnection also reaches are
-	refused (decision 4)."""
+	hierInterface: [(end, piece, expression, what)] for the instance's pieces, each connected
+	straight to the slice of a top port that carries the same logical bits (IEEE 1685-2022
+	6.5.5.2), and top port slice -> constant for each top output that takes its logical port's
+	default. The rules between the two sides are those between two instances: an instance output on
+	a top input, and an instance input on a top output, are refused; a logical port only the
+	instance maps follows _one_end_default, and its input bits that the top does not map
+	are refused where the port is written (_port_expression); a logical port only the top maps
+	leaves a top input unused and gives a top output its default (_top_default); top output bits
+	that only the top maps are refused. Top port bits that an ad hoc connection or another
+	interconnection also reaches are refused."""
 	connections = []
 	assigns = {}
 	ad_hoc_bits = _ad_hoc_bits(linked)
@@ -322,13 +319,12 @@ def _physical_bits(bounds, carried, logical):
 
 
 def _top_default(linked, interconnection, logical, piece):
-	"""For a logical port that only the top's bus interface maps in a hierarchical connection
-	(step 8c decision 3), the constant that drives a top output, or the bits of it the port map
-	selects: the logical bits they carry of the logical port's default value (7.5.5 Rule A, as
-	_one_end_default
-	does for an instance input). None for a top input or inout, which is left unused. Refused: a
-	top output whose logical port has no default, as nothing drives it, and a logical port with
-	match (SCR 6.33)."""
+	"""For a logical port that only the top's bus interface maps in a hierarchical connection, the
+	constant that drives a top output, or the bits of it the port map selects: the logical bits
+	they carry of the logical port's default value (7.5.5 Rule A, as _one_end_default does for an
+	instance input). None for a top input or inout, which is left unused. Refused: a top output
+	whose logical port has no default, as nothing drives it, and a logical port with match (SCR
+	6.33)."""
 	top = interconnection.hier_interfaces[0].bus_interface
 	pin, bits, _ = piece
 	where = (
@@ -351,9 +347,9 @@ def _top_default(linked, interconnection, logical, piece):
 
 
 def _net_slice(net, carried, high):
-	"""How the logical bits (left, right) a port map carries are written on its bus net, which
-	is numbered [high:0] (step 7g decisions 1 and 5): the net when they are all of it,
-	'<net>[<bit>]' for one bit, else '<net>[<left>:<right>]'."""
+	"""How the logical bits (left, right) a port map carries are written on its bus net, which is
+	numbered [high:0]: the net when they are all of it, '<net>[<bit>]' for one bit, else
+	'<net>[<left>:<right>]'."""
 	if carried == (high, 0):
 		return net
 	if carried[0] == carried[1]:
@@ -362,11 +358,10 @@ def _net_slice(net, carried, high):
 
 
 def _check_bus_bits(net, sides):
-	"""Refuse what a bus net can't carry, from its two sides as (end, pieces) (D19, by
-	logical bits since step 7g): two inputs or two outputs on the same logical bits
-	(_check_bus_directions), and an input whose logical bits only its own end maps, which
-	nothing drives (step 7g decision 2). An output's or inout's bits that only its own end maps
-	are driven and not read."""
+	"""Refuse what a bus net can't carry, from its two sides as (end, pieces) (D19, by logical
+	bits): two inputs or two outputs on the same logical bits (_check_bus_directions), and an input
+	whose logical bits only its own end maps, which nothing drives. An output's or inout's bits
+	that only its own end maps are driven and not read."""
 	(first, first_pieces), (second, second_pieces) = sides
 	for first_port, first_bits, first_carried in first_pieces:
 		for second_port, second_bits, second_carried in second_pieces:
@@ -389,10 +384,10 @@ def _check_bus_bits(net, sides):
 
 
 def _add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, what):
-	"""Connect the bits of an instance port that a port map maps, piece (port, bits, logical
-	bits), to expression, which what names, in ports (_bus_nets), with owners keeping what each
-	is. Bits that an ad hoc connection or another bus piece also reaches are refused (D19
-	and step 7c decision 6, by bits since step 7g decision 3): a port bit takes one expression."""
+	"""Connect the bits of an instance port that a port map maps, piece (port, bits, logical bits),
+	to expression, which what names, in ports (_bus_nets), with owners keeping what each is. Bits
+	that an ad hoc connection or another bus piece also reaches are refused (D19, by bits): a port
+	bit takes one expression."""
 	instance = end.instance.instance_name
 	port, bits, _ = piece
 	where = _port_text(instance, port.name, bits)
@@ -421,16 +416,15 @@ def _add_bus_piece(ports, owners, ad_hoc_bits, tied, end, piece, expression, wha
 
 def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 	"""What the physical port of a logical port that only one end of an interconnection maps is
-	connected to (step 7f): for an input, the default value of the logical port in its
-	abstraction definition (IEEE 1685-2022 7.5.5 Rule A), as a sized constant (decisions 2 and
-	7, _sized_constant); None for a port left to the other connections, which is an output or
-	an inout (written open, decision 3) or an input whose logical port has no default (an open
-	input, refused unless an ad hoc connection reaches it, decision 4). Refused: a logical port
-	with match, which both ends must map (SCR 6.33, decision 6), an input with a default that an
-	ad hoc connection also reaches (decision 5), and an abstractionRef that sets parameter
-	values of the abstraction definition (decision 7). piece is (port, bits, logical bits), as
-	_port_map_pieces gives it: since step 7g the default may fill a slice of the port, and it
-	takes the logical bits the port map carries of the default (_default_constant)."""
+	connected to: for an input, the default value of the logical port in its abstraction definition
+	(IEEE 1685-2022 7.5.5 Rule A), as a sized constant (_sized_constant); None for a port left to
+	the other connections, which is an output or an inout (written open) or an input whose logical
+	port has no default (an open input, refused unless an ad hoc connection reaches it). Refused: a
+	logical port with match, which both ends must map (SCR 6.33), an input with a default that an
+	ad hoc connection also reaches, and an abstractionRef that sets parameter values of the
+	abstraction definition. piece is (port, bits, logical bits), as _port_map_pieces gives it:
+	the default may fill a slice of the port, and it takes the logical bits the port
+	map carries of the default (_default_constant)."""
 	instance = end.instance.instance_name
 	pin, bits, _ = piece
 	physical = pin.name
@@ -455,9 +449,9 @@ def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 
 def _abstraction_port(linked, bus_interface, logical, where):
 	"""The abstractionRef of a bus interface, the abstraction definition it names, and that
-	definition's wire port for a logical port that only one side maps (step 7f), with where
-	leading the messages. Refused: a definition that is not in the library, a logical port that is
-	not a wire port in it, and one with match, which both sides must map (SCR 6.33)."""
+	definition's wire port for a logical port that only one side maps, with where leading the
+	messages. Refused: a definition that is not in the library, a logical port that is not a wire
+	port in it, and one with match, which both sides must map (SCR 6.33)."""
 	reference = bus_interface.abstraction_types[0].abstraction_ref
 	definition = linked.library.get_abstraction_definition(reference.vlnv)
 	if definition is None:
@@ -481,15 +475,14 @@ def _abstraction_port(linked, bus_interface, logical, where):
 
 
 def _default_constant(where, reference, definition, port, piece, mode, resolve, owner, kind):
-	"""The default value of a logical port, the abstraction definition port port, for the bits
-	of a port that a port map fills, piece (pin, bits, logical bits) as _port_map_pieces gives
-	it, pin a port of owner worked out with resolve: the logical bits the port map carries of the
-	default, as a constant of their width (step 7f decision 7, _constant). Bit i of the default
-	is logical bit i (fix of the default slices, 2026-12-02, decision 1). The default is a whole
-	number (_whole_number) that must fit the logical port's width for an interface of mode, when
-	the abstraction definition gives one, and may be any size when it gives none (decision 2,
-	_logical_width). An abstractionRef that sets parameter values of the definition is
-	refused."""
+	"""The default value of a logical port, the abstraction definition port port, for the bits of a
+	port that a port map fills, piece (pin, bits, logical bits) as _port_map_pieces gives it, pin a
+	port of owner worked out with resolve: the logical bits the port map carries of the default, as
+	a constant of their width (_constant). Bit i of the default is logical bit i (fix of the
+	default slices, 2026-12-02). The default is a whole number (_whole_number) that must fit the
+	logical port's width for an interface of mode, when the abstraction definition gives one, and
+	may be any size when it gives none (_logical_width). An abstractionRef that sets parameter
+	values of the definition is refused."""
 	if reference.config_element_values:
 		raise ValueError(
 			f"{where}, whose abstractionRef sets parameter values of abstraction definition "

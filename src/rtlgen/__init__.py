@@ -36,7 +36,7 @@ class RtlExporter(xactflow.Exporter):
 			raise ValueError("design configurations are not supported yet")
 
 		errors = [d for d in library.diagnostics if d.severity is xactflow.Severity.ERROR]
-		if errors:  # anywhere in the library, as the xactflow CLI refuses (step 9d)
+		if errors:  # anywhere in the library, as the xactflow CLI refuses
 			raise ValueError(
 				"the library has errors: "
 				+ "; ".join(f"{d.message} ({d.location})" for d in errors)
@@ -57,15 +57,14 @@ class RtlExporter(xactflow.Exporter):
 
 
 def _modules(linked):
-	"""The modules to write for a linked design (step 8b): its own, then one for each
-	hierarchical component below it, depth first in design order, each generated once however
-	often it is instantiated, as [(module name, text)]; then, in the same order, the address-map
-	package of each of them that has decoders (step 10c, _package_text), as [(package name,
-	text)]. Refused, naming both sides: two components that give one module name, and a
-	generated module named like a leaf module instantiated anywhere in the hierarchy; a package
-	named like a generated or leaf module; and a hierarchy that loops back to a component above
-	(SCR 1.42), naming the chain of instances. Every refusal of a level refuses the whole export,
-	so nothing is written."""
+	"""The modules to write for a linked design: its own, then one for each hierarchical component
+	below it, depth first in design order, each generated once however often it is instantiated, as
+	[(module name, text)]; then, in the same order, the address-map package of each of them that
+	has decoders (_package_text), as [(package name, text)]. Refused, naming both sides: two
+	components that give one module name, and a generated module named like a leaf module
+	instantiated anywhere in the hierarchy; a package named like a generated or leaf module; and a
+	hierarchy that loops back to a component above (SCR 1.42), naming the chain of instances. Every
+	refusal of a level refuses the whole export, so nothing is written."""
 	modules = {}  # module name -> (component VLNV, text)
 	leaves = {}  # leaf module name -> where it is instantiated
 	packages = {}  # package name -> (module name, text)
@@ -151,8 +150,7 @@ def _module_text(linked, module_name):
 
 def _wire_line(net, width):
 	"""'  wire [W-1:0] <net>;', or with no range for one bit (D12); for a structured net, whose
-	width is its type, '  <type> <net>;' with no 'wire', as for a structured top port (structured
-	nets decision 1, step 9b decision 2)."""
+	width is its type, '  <type> <net>;' with no 'wire', as for a structured top port."""
 	if isinstance(width, str):
 		return f"  {width} {net};\n"
 	return f"  wire [{width - 1}:0] {net};\n" if width > 1 else f"  wire {net};\n"

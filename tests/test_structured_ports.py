@@ -1,7 +1,7 @@
-"""Step 9b: structured ports, as Triglav has them: a packed struct named by its typeName alone,
-joined whole by an ad hoc connection to a top port of the same type; the structured nets between
-instances; and unpacked structs and subPorts, as XactFlow-sv 0.4.1 writes them. Each case turns
-ports of the linked example into such ports."""
+"""Structured ports, as Triglav has them: a packed struct named by its typeName alone, joined whole
+by an ad hoc connection to a top port of the same type; the structured nets between instances; and
+unpacked structs and subPorts, as XactFlow-sv 0.4.1 writes them. Each case turns ports of the
+linked example into such ports."""
 import dataclasses
 import re
 
@@ -75,7 +75,7 @@ def _add_connection(linked, name, *ends):
 	]
 
 
-# Decision 1: which structured ports, and how the type is written.
+# Which structured ports, and how the type is written.
 
 @pytest.mark.parametrize(
 	"type_name, written",
@@ -166,7 +166,7 @@ def test_instance_port_rtlgen_cant_write_is_refused(linked):
 		_instance_lines(linked)
 
 
-# Decision 2: declared without 'wire', connected whole to the top port, open outputs left open.
+# Declared without 'wire', connected whole to the top port, open outputs left open.
 
 def test_structured_port_is_connected_to_its_top_port(linked):
 	_struct_tx(linked)
@@ -219,7 +219,7 @@ def test_open_structured_array_is_refused(linked):
 		_instance_lines(linked)
 
 
-def test_structured_net_between_instances(linked):  # structured nets decision 1
+def test_structured_net_between_instances(linked):
 	_struct(_port(linked, "uart", "irq_o"))
 	_struct(_port(linked, "cpu", "irq_i"))
 	nets, ports = _ad_hoc_nets(linked)
@@ -230,7 +230,7 @@ def test_structured_net_between_instances(linked):  # structured nets decision 1
 	assert f"    .irq_o({IRQ})" in text and f"    .irq_i({IRQ})" in text
 
 
-# Decision 3: the same type and packed dimensions, one-element ones aside.
+# The same type and packed dimensions, one-element ones aside.
 
 @pytest.mark.parametrize(
 	"inner, outer",
@@ -282,7 +282,7 @@ def test_structured_port_with_a_wire_port_is_refused(linked, structured):
 		_ad_hoc_nets(linked)
 
 
-# Decision 4: anything else on a structured port is refused.
+# Anything else on a structured port is refused.
 
 def test_tie_on_a_structured_port_is_refused(linked):
 	_struct(_port(linked, "uart", "rx_i"))
@@ -443,7 +443,7 @@ def test_bus_port_map_to_a_structured_port_is_refused(linked):
 		_bus_nets(linked)
 
 
-# Structured nets, decision 2: packed dimensions in vectors, as XactFlow-sv writes them.
+# Packed dimensions in vectors, as XactFlow-sv writes them.
 
 @pytest.mark.parametrize(
 	"vectors, written",
@@ -492,7 +492,7 @@ def test_open_structured_output_with_vectors(linked, left, written):
 			_instance_lines(linked)
 
 
-# Structured nets, decisions 1 and 3: nets between instances, one output and any number of inputs.
+# Nets between instances, one output and any number of inputs.
 
 def _pads(linked, inputs=("cpu",), output="uart", type_name="pad_pkg::gpio_t"):
 	"""Give output a structured output pads_o and each of inputs a structured input pads_i."""
@@ -590,7 +590,7 @@ def test_net_name_taken_by_a_bus_net_is_refused(linked):
 		_bus_nets(linked)
 
 
-# Unpacked structs, decision 1: as packed ones, their types compared by XactFlow (SCR 6.50).
+# As packed ones, their types compared by XactFlow (SCR 6.50).
 
 def _unpack(*ports):
 	for port in ports:
@@ -646,7 +646,7 @@ def test_unpacked_struct_with_vectors_is_xactflows(linked):  # SCR 6.58, a libra
 	assert "SCR 6.58" in {d.rule_id for d in xactflow.SCR.run_single_doc_checks(linked.component)}
 
 
-# Unpacked structs, decision 2: subPorts, the struct's fields, are not needed to write a port.
+# SubPorts, the struct's fields, are not needed to write a port.
 
 def _fields(port):
 	"""Give a structured port the subPorts XactFlow-sv 0.4.1 writes for a resolved type: a wire

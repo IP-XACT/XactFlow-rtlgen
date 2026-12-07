@@ -1,7 +1,7 @@
-"""Step 8c: interconnections that reach a bus interface of the top through a hierInterface. Each
-case turns the example's bus_to_uart into one: uart's apb target is exported through a new
-target bus interface of soc_a, also named apb, which maps each logical port to a new top port
-apb_<uart's port>. bus's m0 is then left unconnected, so its inputs are tied to 0."""
+"""Interconnections that reach a bus interface of the top through a hierInterface. Each case turns
+the example's bus_to_uart into one: uart's apb target is exported through a new target bus
+interface of soc_a, also named apb, which maps each logical port to a new top port apb_<uart's
+port>. bus's m0 is then left unconnected, so its inputs are tied to 0."""
 import copy
 import dataclasses
 import re
@@ -108,7 +108,7 @@ def _refused(library, message, check=_bus_nets):
 		check(_link(library))
 
 
-# Decision 1: each instance port goes straight to the top port that carries its logical bits.
+# Each instance port goes straight to the top port that carries its logical bits.
 
 def test_export_wires_the_instance_to_the_top_ports(library, tmp_path):
 	RtlExporter().export(_export_uart(library), tmp_path)
@@ -128,7 +128,7 @@ def test_top_port_map_with_a_part_select_is_a_slice(library):
 	assert "    .paddr_i(apb_paddr_i[31:0]),\n" in _instance_lines(_link(library))
 
 
-# Decision 2: one instance bus interface and one of the top, both initiators or both targets.
+# One instance bus interface and one of the top, both initiators or both targets.
 
 def test_top_bus_interface_of_another_mode_is_refused(library):
 	_export_uart(library)
@@ -161,7 +161,7 @@ def test_top_port_map_rtlgen_cant_wire_is_refused(library):  # D20, on the top s
 	_refused(library, "of the top component example.org:design:soc_a.component:1.0 in")
 
 
-# Decision 3: directions, and bits only one side maps.
+# Directions, and bits only one side maps.
 
 @pytest.mark.parametrize(
 	"port, direction, message",
@@ -185,11 +185,11 @@ def test_top_output_only_the_top_maps_takes_its_default(library):
 	_default(library, "PSLVERR", "0")
 	linked = _link(library)
 	assert _assign_lines(linked) == "  assign apb_pslverr_o = 1'b0;\n\n"
-	assert "    .pslverr_o(),\n" in _instance_lines(linked)  # mapped by neither side: step 7a
+	assert "    .pslverr_o(),\n" in _instance_lines(linked)  # mapped by neither side
 
 
 def test_top_output_takes_the_logical_bits_its_map_carries_of_the_default(library):
-	_export_uart(library)  # the default slices, fix of 2026-12-02, decision 1
+	_export_uart(library)  # the default slices, fix of 2026-12-02
 	_unmap(library.get_component(UART).bus_interfaces[0], "PRDATA")
 	_default(library, "PRDATA", "32'h0000AB00")
 	_set_range(_top_port(library, "apb_prdata_o"), "7", "0")
@@ -204,7 +204,7 @@ def test_top_output_takes_the_logical_bits_its_map_carries_of_the_default(librar
 
 @pytest.mark.parametrize("mode, written", [("target", None), ("initiator", "1'b0")])
 def test_top_default_fits_the_width_for_the_top_interfaces_mode(library, mode, written):
-	_export_uart(library)  # decision 2: the top's apb is a target
+	_export_uart(library)  # the top's apb is a target
 	_unmap(library.get_component(UART).bus_interfaces[0], "PSLVERR")
 	_default(library, "PSLVERR", "2")
 	reference = _top_bus(library).abstraction_types[0].abstraction_ref
@@ -265,7 +265,7 @@ def test_instance_input_bits_the_top_does_not_map_are_refused(library):
 	_refused(library, message, _instance_lines)
 
 
-# Decision 4: a top port reached through a hierInterface and another way is refused.
+# A top port reached through a hierInterface and another way is refused.
 
 def test_top_port_also_reached_ad_hoc_is_refused(library):
 	_export_uart(library)

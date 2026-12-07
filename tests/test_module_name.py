@@ -39,13 +39,13 @@ def _rename_component(linked, name):
 	linked.component.vlnv = dataclasses.replace(linked.component.vlnv, name=name)
 
 
-def test_view_without_component_instantiation_ref_names_the_component(linked):  # step 8a
+def test_view_without_component_instantiation_ref_names_the_component(linked):
 	_model(linked).views[0].component_instantiation_ref = None  # as Kactus2 writes it
 	_rename_component(linked, "soc_top")
 	assert _module_name(linked) == "soc_top"
 
 
-def test_component_name_that_is_not_an_identifier_is_refused(linked):  # step 8a, D5
+def test_component_name_that_is_not_an_identifier_is_refused(linked):  # D5
 	_model(linked).views[0].component_instantiation_ref = None
 	with pytest.raises(ValueError, match="module name 'soc_a.component' from component"):
 		_module_name(linked)

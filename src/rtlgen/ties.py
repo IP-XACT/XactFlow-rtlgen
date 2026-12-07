@@ -8,15 +8,15 @@ from .references import _ad_hoc_references, _check_external, _check_reference, _
 
 
 def _ties(linked):
-	"""The ports that the tied ad hoc connections tie (steps 7c, 7d, 7e), in design order:
-	instance name -> {port name -> {bits -> what they are connected to}}, with bits None for the
-	whole port (_selection) and None for bits of a port tied 'open' (an unused wire, step 7d
-	decision 6), and top output, or slice of one (_top_slice), -> constant for each assign to
-	write. A value or 'default' ties an instance input to a sized constant (_tie_constant), or
-	drives a top output, or the bits of it selected, through an assign; a value on any other port
-	is refused, as something else drives that port (decision 3). 'open' leaves any port open on
-	purpose: an instance port is written as '.<port>()' and a top port is left unconnected
-	(decision 4). A tied port is in no other connection (_check_tied_ports, _bus_nets)."""
+	"""The ports that the tied ad hoc connections tie, in design order: instance name -> {port name
+	-> {bits -> what they are connected to}}, with bits None for the whole port (_selection) and
+	None for bits of a port tied 'open' (an unused wire), and top output, or slice of one
+	(_top_slice), -> constant for each assign to write. A value or 'default' ties an instance input
+	to a sized constant (_tie_constant), or drives a top output, or the bits of it selected,
+	through an assign; a value on any other port is refused, as something else drives that port.
+	'open' leaves any port open on purpose: an instance port is written as '.<port>()' and a top
+	port is left unconnected. A tied port is in no other connection (_check_tied_ports,
+	_bus_nets)."""
 	ports = {}
 	assigns = {}
 	top_resolve = xactflow.parameter_resolver(linked.component.parameters)
@@ -67,13 +67,13 @@ def _ties(linked):
 
 
 def _tie_constant(linked, connection, port, bits, resolve, owner, where):
-	"""The sized constant a tied connection ties a port, or the bits of it it selects, to (step
-	7c decisions 2, 5 and 7, step 7d decision 6): its tiedValue, or for 'default' the port's own
-	default value, worked out with resolve, the owner's parameters. The value must work out to a
-	whole number from 0 to 2^W - 1 for W bits (SCR 14.1: the port slice's width), and is written
-	in hex ('16'hff'), or in binary for one bit ('1'b0'). A fill literal ('0, '1, 'x, 'z), a real
-	or negative number, a value too big for the port, and one that can't be worked out are
-	refused (_sized_constant): SCR 14.1 makes a tie value an unsigned bit vector."""
+	"""The sized constant a tied connection ties a port, or the bits of it it selects, to (5 and
+	7): its tiedValue, or for 'default' the port's own default value, worked out with resolve, the
+	owner's parameters. The value must work out to a whole number from 0 to 2^W - 1 for W bits (SCR
+	14.1: the port slice's width), and is written in hex ('16'hff'), or in binary for one bit
+	('1'b0'). A fill literal ('0, '1, 'x, 'z), a real or negative number, a value too big for the
+	port, and one that can't be worked out are refused (_sized_constant): SCR 14.1 makes a tie
+	value an unsigned bit vector."""
 	bounds = bits if bits is not None else _port_range(port, resolve, owner)
 	width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
 	ties = f"ad hoc connection '{connection.name}' ties {where} ({width} bit{'s' * (width > 1)})"
@@ -93,10 +93,9 @@ def _tie_constant(linked, connection, port, bits, resolve, owner, where):
 
 
 def _sized_constant(text, width, resolve, what):
-	"""A value, worked out with resolve, as a constant of width bits (step 7c decisions 2 and 7,
-	step 7f decision 7): a whole number from 0 to 2^W - 1 (_whole_number), written as _constant
-	writes it. A value too big for the port is refused, the message led by what, which says where
-	the value is."""
+	"""A value, worked out with resolve, as a constant of width bits: a whole number from 0 to 2^W
+	- 1 (_whole_number), written as _constant writes it. A value too big for the port is refused,
+	the message led by what, which says where the value is."""
 	value = _whole_number(text, resolve, what)
 	if value >= 1 << width:
 		raise ValueError(f"{what}, which works out to {value}: too big for the port")
@@ -104,9 +103,9 @@ def _sized_constant(text, width, resolve, what):
 
 
 def _default_value(port, ties):
-	"""The default value of a port tied with tiedValue 'default' (step 7c decision 5): the
-	defaultValue of its one driver. A port with none is refused (SCR 6.25, and SCR 6.23 for an
-	output), and so is a driver rtlgen can't write."""
+	"""The default value of a port tied with tiedValue 'default': the defaultValue of its one
+	driver. A port with none is refused (SCR 6.25, and SCR 6.23 for an output), and so is a driver
+	rtlgen can't write."""
 	ties += " to its default value ('default')"
 	if port.wire.direction is ipxact.Direction.OUT:
 		raise ValueError(f"{ties}, but an output has no default value (SCR 6.23)")

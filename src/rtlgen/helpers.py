@@ -23,20 +23,20 @@ _NOT_A_PARAMETER = re.compile(
 	r"|\$[A-Za-z_][A-Za-z0-9_$]*"
 )
 
-# A name from a SystemVerilog package, 'pkg::NAME' (IEEE 1800 26.3): not an IP-XACT expression
-# (SCR 5.1), but written as it stands as a module parameter's whole value (step 9a).
+# A name from a SystemVerilog package, 'pkg::NAME' (IEEE 1800 26.3): not an IP-XACT expression (SCR
+# 5.1), but written as it stands as a module parameter's whole value.
 _PACKAGE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*::[A-Za-z_][A-Za-z0-9_$]*")
 
-# A structured port's typeName that rtlgen writes as it stands (step 9b decision 1): a type,
-# '[pkg::]name', then its packed dimensions, '[<number>:<number>]' each, if any.
+# A structured port's typeName that rtlgen writes as it stands: a type, '[pkg::]name', then its
+# packed dimensions, '[<number>:<number>]' each, if any.
 _STRUCT_TYPE = re.compile(
 	r"(?P<type>[A-Za-z_][A-Za-z0-9_$]*(?:::[A-Za-z_][A-Za-z0-9_$]*)?)"
 	r"(?P<dimensions>(?:\s*\[\s*\d+\s*:\s*\d+\s*\])*)"
 )
 _DIMENSION = re.compile(r"\[\s*(\d+)\s*:\s*(\d+)\s*\]")
 
-# A SystemVerilog fill literal ('0, '1, 'x, 'z), which a tie value can't have (step 7c
-# decision 7): xactflow works '1 out as 1, not as all ones.
+# A SystemVerilog fill literal ('0, '1, 'x, 'z), which a tie value can't have: xactflow works '1
+# out as 1, not as all ones.
 _FILL = re.compile(r"'[01xXzZ]")
 
 # The start of the first line of every file rtlgen writes, and the only kind of file it
@@ -89,7 +89,7 @@ def _port_text(instance, port, bits):
 
 def _top_slice(port, bits):
 	"""How a top port, or the bits of it a connection selects, is written in the module: '<port>',
-	'<port>[<left>:<right>]', or '<port>[<bit>]' for one bit (step 7e decision 1)."""
+	'<port>[<left>:<right>]', or '<port>[<bit>]' for one bit."""
 	if bits is None:
 		return port
 	if bits[0] == bits[1]:
@@ -98,12 +98,12 @@ def _top_slice(port, bits):
 
 
 def _part_select_bits(part_select, port, resolve, owner, range_resolve, where):
-	"""The bits of a port that a partSelect selects (step 7d decision 3): None for the whole
-	port, or (left, right) in the port's numbering. The port's bounds are worked out with resolve,
-	its owner's parameters, and the range's with range_resolve. The range must lie inside the
-	port's bounds and run the same way as them, or be one bit; one that covers the whole port is
-	the whole port. Indices, a partSelect with no range and one on a port with no vector are
-	refused, each message led by where."""
+	"""The bits of a port that a partSelect selects: None for the whole port, or (left, right) in
+	the port's numbering. The port's bounds are worked out with resolve, its owner's parameters,
+	and the range's with range_resolve. The range must lie inside the port's bounds and run the
+	same way as them, or be one bit; one that covers the whole port is the whole port. Indices, a
+	partSelect with no range and one on a port with no vector are refused, each message led by
+	where."""
 	if part_select.indices:
 		raise ValueError(
 			f"{where} by indices (partSelect): indices pick array elements, and port arrays are "
@@ -136,8 +136,8 @@ def _range_text(bits):
 
 
 def _range_bounds(bounds_range, resolve, where):
-	"""The (left, right) of a range, worked out with resolve: whole numbers of 0 or more (step 7d
-	decision 3), else refused, with where leading the message."""
+	"""The (left, right) of a range, worked out with resolve: whole numbers of 0 or more, else
+	refused, with where leading the message."""
 	selected = []
 	for side, expression in (("left", bounds_range.left), ("right", bounds_range.right)):
 		try:
@@ -202,18 +202,17 @@ def _bit_runs(bits):
 
 
 def _structured_type(port, where, resolve):
-	"""A structured port's type as rtlgen writes it, and what decides which ports it joins (step
-	9b decision 3): the type, '[pkg::]name', with the size and bit order of each packed dimension
-	that has more than one element, or None for an unpacked struct, whose ports XactFlow compares
-	(SCR 6.50 d, unpacked structs decision 1). Only a struct with a direction of in or out and one
-	structPortTypeDef with a typeName of that form and no typeParameters is supported (step 9b
-	decision 1, and unpacked structs decision 1): anything else is refused, led by where. Its
-	subPorts, the struct's fields, are not needed to write it, as the type names them (unpacked
-	structs decision 2). A packed struct's packed dimensions are either in its typeName, which is
-	then written as it stands, or in its vectors, worked out with resolve, as XactFlow-sv writes
-	them (structured nets decision 2), and then written after the type: 'pkg::t [7:0][1:0]'.
-	Dimensions in both places are refused: their order would be a guess. An unpacked struct's
-	typeName is the type alone; vectors on it are SCR 6.58's, which XactFlow checks."""
+	"""A structured port's type as rtlgen writes it, and what decides which ports it joins: the
+	type, '[pkg::]name', with the size and bit order of each packed dimension that has more than
+	one element, or None for an unpacked struct, whose ports XactFlow compares (SCR 6.50 d). Only a
+	struct with a direction of in or out and one structPortTypeDef with a typeName of that form and
+	no typeParameters is supported: anything else is refused, led by where.
+	Its subPorts, the struct's fields, are not needed to write it, as the type names them. A packed
+	struct's packed dimensions are either in its typeName, which is then written as it stands, or
+	in its vectors, worked out with resolve, as XactFlow-sv writes them, and then written after the
+	type: 'pkg::t [7:0][1:0]'. Dimensions in both places are refused: their order would be a guess.
+	An unpacked struct's typeName is the type alone; vectors on it are SCR 6.58's, which XactFlow
+	checks."""
 	structured = port.structured
 	if structured.struct_type != "struct":
 		raise ValueError(
@@ -321,7 +320,7 @@ def _resolver(instance):
 
 def _package_note(text, resolve):
 	"""For a message about a value that can't be worked out: why, when the value, or a parameter
-	value it refers to, holds a name from a SystemVerilog package (step 9a decision 3); else ''."""
+	value it refers to, holds a name from a SystemVerilog package; else ''."""
 	name = _package_name(text, resolve, set())
 	if name is None:
 		return ""

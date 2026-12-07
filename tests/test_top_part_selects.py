@@ -1,7 +1,6 @@
-"""Step 7e: part selects at the top-port end of ad hoc connections. Each case changes the
-example's design or components in the library and links it again. Many add a top output hash_o
-[1:0] fed bit by bit, as Triglav's hash_o is: bit 1 from uart.irq_o (IRQ) and bit 0 from
-debug.debug_req_o (DEBUG)."""
+"""Part selects at the top-port end of ad hoc connections. Each case changes the example's design
+or components in the library and links it again. Many add a top output hash_o [1:0] fed bit by bit,
+as Triglav's hash_o is: bit 1 from uart.irq_o (IRQ) and bit 0 from debug.debug_req_o (DEBUG)."""
 import copy
 import re
 
@@ -112,7 +111,7 @@ def _gpio_low(library, port="gpio_o"):
 	_external(library, f"{port}_to_gpio_{port}").part_select = _range("7", "0")
 
 
-# Decision 1: a top-port slice is the net, written as the slice.
+# A top-port slice is the net, written as the slice.
 
 def test_export_writes_the_slices(library, tmp_path):
 	_hash(library)
@@ -129,7 +128,7 @@ def test_export_writes_the_slices(library, tmp_path):
 	assert (tmp_path / "soc_a.sv").read_text() == expected
 
 
-def test_top_slices_inside_a_concatenation(library):  # with step 7d
+def test_top_slices_inside_a_concatenation(library):
 	_hash(library)
 	_set_range(library, "cpu", "irq_i", "1", "0")
 	_internal(library, IRQ, "cpu").part_select = _range("1", "1")
@@ -140,7 +139,7 @@ def test_top_slices_inside_a_concatenation(library):  # with step 7d
 	assert "    .irq_i({hash_o[1], hash_o[0]})" in _instance_lines(_link(library))
 
 
-# Decision 2: opposite bit orders are refused.
+# Opposite bit orders are refused.
 
 def test_top_slice_against_a_port_of_opposite_bit_order_is_refused(library):
 	_set_range(library, "gpio", "gpio_o", "0", "7")
@@ -150,7 +149,7 @@ def test_top_slice_against_a_port_of_opposite_bit_order_is_refused(library):
 		_ad_hoc_nets(_link(library))
 
 
-# Decision 3: which ranges are accepted.
+# Which ranges are accepted.
 
 @pytest.mark.parametrize(
 	"left, right, message",
@@ -201,7 +200,7 @@ def test_top_part_select_rtlgen_cant_write_is_refused(library, part_select, mess
 		_ad_hoc_nets(_link(library))
 
 
-# Decision 4: the same bits are one net; partial overlaps and nets between slices are refused.
+# The same bits are one net; partial overlaps and nets between slices are refused.
 
 def test_connections_at_the_same_top_bits_are_one_net(library):
 	_add_hash(library)
@@ -237,7 +236,7 @@ def test_net_between_two_slices_of_a_top_port_is_refused(library):
 		_ad_hoc_nets(_link(library))
 
 
-# Decision 5: top-port bits that no connection reaches.
+# Top-port bits that no connection reaches.
 
 @pytest.mark.parametrize(
 	"selected, tied, missing",
@@ -271,7 +270,7 @@ def test_top_output_slice_that_nothing_drives_is_refused(library):
 		_ad_hoc_nets(_link(library))
 
 
-@pytest.mark.parametrize("tied_open", [False, True])  # 'open': decision 6
+@pytest.mark.parametrize("tied_open", [False, True])  # 'open'
 def test_top_input_bits_no_connection_reaches_are_unused(library, tied_open):
 	_gpio_low(library, "gpio_i")
 	if tied_open:
@@ -289,7 +288,7 @@ def test_instance_output_on_a_top_input_slice_is_refused(library):
 		_ad_hoc_nets(_link(library))
 
 
-# Decision 6: ties on a top-port slice.
+# Ties on a top-port slice.
 
 @pytest.mark.parametrize(
 	"value, assigns", [("8'h5a", "  assign gpio_o[15:8] = 8'h5a;\n\n"), ("open", "")]
@@ -331,7 +330,7 @@ def test_tie_on_a_top_input_or_inout_slice_is_refused(library, direction, kind):
 		_instance_lines(_link(library))
 
 
-def test_tie_and_net_at_the_same_top_bits_are_refused(library):  # step 7c decision 6, by bits
+def test_tie_and_net_at_the_same_top_bits_are_refused(library):  # by bits
 	_gpio_low(library)
 	_tie_top(library, "gpio_o_low", "0", "gpio_o", "7", "0")
 	message = (

@@ -8,20 +8,18 @@ from .references import _ad_hoc_references, _is_structured
 
 
 def _structured_connections(linked):
-	"""The ad hoc connections that reach a structured port (step 9b, structured nets): instance
-	name -> {port name -> the net or top port it is connected to}, the names of the top ports
-	they reach, and the (net name, type) of each net to declare, in design order. Connections that
-	share a structured port are one net (structured nets decision 3, as D9), with one
-	driver, an instance output or a top input, and any number of readers, instance inputs or a
-	top output (decision 1): a net with no driver is refused here, one with two is SCR 6.9's,
-	which XactFlow checks (D42). Every packed port on a net has the same type and packed
-	dimensions (step 9b decision 3, _structured_type); XactFlow compares unpacked ones (SCR 6.50,
-	unpacked structs decision 1). A net that reaches a top port is that port (step 9b
-	decision 2, as D15); any other is declared with its driver's type, as _wire_line writes it,
-	and named after its first connection in design order. Refused, naming the connection: a tie,
-	a part select, a sub-port, a wire port in the connection, an array port; and for a net: two
-	top ports, no driver, different types, and a name that is not an identifier or is a top
-	port's or an instance's."""
+	"""The ad hoc connections that reach a structured port (structured nets): instance name ->
+	{port name -> the net or top port it is connected to}, the names of the top ports they reach,
+	and the (net name, type) of each net to declare, in design order. Connections that share a
+	structured port are one net (as D9), with one driver, an instance output or a top input, and
+	any number of readers, instance inputs or a top output: a net with no driver is refused here,
+	one with two is SCR 6.9's, which XactFlow checks (D42). Every packed port on a net has the same
+	type and packed dimensions (_structured_type); XactFlow compares unpacked ones (SCR 6.50). A
+	net that reaches a top port is that port (as D15); any other is declared with its driver's
+	type, as _wire_line writes it, and named after its first connection in design order. Refused,
+	naming the connection: a tie, a part select, a sub-port, a wire port in the connection, an
+	array port; and for a net: two top ports, no driver, different types, and a name that is not an
+	identifier or is a top port's or an instance's."""
 	model = linked.component.model or ipxact.Model()
 	top_names = {
 		port.name for port in model.ports
@@ -71,7 +69,7 @@ def _structured_connections(linked):
 					"structured ports are not supported yet"
 				)
 		ends[name] = connection_ends
-	# Connections that share a port are one net (decision 3).
+	# Connections that share a port are one net.
 	parent = {name: name for name in ends}
 
 	def root(name):

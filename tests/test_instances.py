@@ -56,7 +56,7 @@ def test_view_without_references_is_ignored(linked):  # D4
 	assert _instance_instantiation(_cpu(linked)).module_name == "cpu"
 
 
-# Step 8b decision 2: which views make a component hierarchical (test_hierarchy.py has the rest).
+# Which views make a component hierarchical (test_hierarchy.py has the rest).
 
 def _design_instantiation(name="sub", design="soc_a.design"):
 	return ipxact.DesignInstantiation(
@@ -108,7 +108,7 @@ def test_instantiation_without_module_name_names_the_component(linked, missing):
 	assert "  cpu_core cpu (\n" in _instance_lines(linked)
 
 
-def test_component_name_that_is_not_an_identifier_is_refused(linked):  # step 8a, D5
+def test_component_name_that_is_not_an_identifier_is_refused(linked):  # D5
 	_model(linked).component_instantiations[0].module_name = None
 	component = _cpu(linked).component
 	component.vlnv = dataclasses.replace(component.vlnv, name="cpu.core")

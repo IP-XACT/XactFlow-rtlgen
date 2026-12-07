@@ -1,5 +1,5 @@
-"""Step 7a: an instance port that no connection reaches. Each case adds a port, or a bus
-interface, to the linked example's UART."""
+"""An instance port that no connection reaches. Each case adds a port, or a bus interface, to the
+linked example's UART."""
 import copy
 
 import ipxact
@@ -22,12 +22,12 @@ def _add_port(linked, name, direction):
 @pytest.mark.parametrize(
 	"name, direction", [("spare_o", ipxact.Direction.OUT), ("pad_io", ipxact.Direction.INOUT)]
 )
-def test_open_output_or_inout_is_written_open(linked, name, direction):  # decisions 1 and 3
+def test_open_output_or_inout_is_written_open(linked, name, direction):
 	_add_port(linked, name, direction)
 	assert f"uart (\n    .clk_i(clk_i),\n    .{name}(),\n    .rst_ni(rst_ni),\n" in _instance_lines(linked)
 
 
-def test_open_input_is_refused(linked):  # decision 2
+def test_open_input_is_refused(linked):
 	_add_port(linked, "spare_i", ipxact.Direction.IN)
 	with pytest.raises(ValueError, match="port 'spare_i' of instance 'uart' is an input that no connection"):
 		_instance_lines(linked)
@@ -40,18 +40,18 @@ def test_open_input_with_a_default_is_refused(linked):  # the default question: 
 		_instance_lines(linked)
 
 
-def test_open_phantom_port_is_left_out(linked):  # decision 4
+def test_open_phantom_port_is_left_out(linked):
 	_add_port(linked, "feed", ipxact.Direction.PHANTOM)
 	assert "feed" not in _instance_lines(linked)
 
 
-def test_open_non_wire_port_is_refused(linked):  # decision 4
+def test_open_non_wire_port_is_refused(linked):
 	_add_port(linked, "spare_o", ipxact.Direction.OUT).wire = None
 	with pytest.raises(ValueError, match="port 'spare_o' of instance 'uart' is not a wire port"):
 		_instance_lines(linked)
 
 
-def test_open_array_port_is_refused(linked):  # decision 4
+def test_open_array_port_is_refused(linked):
 	port = _add_port(linked, "spare_o", ipxact.Direction.OUT)
 	port.arrays = [
 		ipxact.ArrayBound(left=ipxact.Expression(value="3"), right=ipxact.Expression(value="0"))
@@ -75,18 +75,18 @@ def _add_bus_interface(linked, connection_required):
 	bus_interfaces.append(bus_interface)
 
 
-def test_unused_bus_interface_that_requires_a_connection_is_refused(linked):  # decision 5
+def test_unused_bus_interface_that_requires_a_connection_is_refused(linked):
 	_add_bus_interface(linked, connection_required=True)
 	message = "bus interface 'spare_apb' of instance 'uart' requires a connection"
 	with pytest.raises(ValueError, match=message):
 		_instance_lines(linked)
 
 
-def test_unused_bus_interface_is_accepted(linked):  # decision 5: connectionRequired false
+def test_unused_bus_interface_is_accepted(linked):  # connectionRequired false
 	_add_bus_interface(linked, connection_required=False)
 	_instance_lines(linked)
 
 
-def test_used_bus_interface_that_requires_a_connection_is_accepted(linked):  # decision 5
+def test_used_bus_interface_that_requires_a_connection_is_accepted(linked):
 	_uart(linked).bus_interfaces[0].connection_required = True
 	_instance_lines(linked)

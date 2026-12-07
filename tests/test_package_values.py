@@ -1,7 +1,6 @@
-"""Step 9a: a module parameter whose value comes to a name from a SystemVerilog package,
-'pkg::NAME', is written as it stands. Each case changes the UART's BAUDRATE: its module
-parameter's value is 'BAUDRATE', the component parameter it names, which the design overrides
-to 9600."""
+"""A module parameter whose value comes to a name from a SystemVerilog package, 'pkg::NAME', is
+written as it stands. Each case changes the UART's BAUDRATE: its module parameter's value is
+'BAUDRATE', the component parameter it names, which the design overrides to 9600."""
 import copy
 import re
 
@@ -53,8 +52,7 @@ def _set_range(linked, instance, port_name, left, right):
 	]
 
 
-# Decisions 1 and 2: a bare 'pkg::NAME', reached through plain references, is written as it
-# stands.
+# A bare 'pkg::NAME', reached through plain references, is written as it stands.
 
 @pytest.mark.parametrize(
 	"value, written",
@@ -131,7 +129,7 @@ def test_references_that_loop_are_refused(linked, loop):
 		_instance_lines(linked)
 
 
-# Decision 3: a limit can't be checked against a package name, and other places stay refused.
+# A limit can't be checked against a package name, and other places stay refused.
 
 @pytest.mark.parametrize("limit", ["minimum", "maximum", "value.minimum", "value.maximum"])
 @pytest.mark.parametrize(

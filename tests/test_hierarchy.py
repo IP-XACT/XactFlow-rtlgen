@@ -1,8 +1,7 @@
-"""Step 8b: a hierarchical instance is the module of its sub-design, generated in the same run.
-Most cases export a design whose component is 'chip' (so its module is chip, step 8a) and whose
-instances are of the example's soc_a component, which holds soc_a's design: every input of each
-instance is wired to the chip input of the same name, and the outputs of the first instance to
-the chip outputs."""
+"""A hierarchical instance is the module of its sub-design, generated in the same run. Most cases
+export a design whose component is 'chip' (so its module is chip) and whose instances are of the
+example's soc_a component, which holds soc_a's design: every input of each instance is wired to the
+chip input of the same name, and the outputs of the first instance to the chip outputs."""
 import copy
 import re
 
@@ -34,7 +33,7 @@ def _chip(example, instances=("soc",)):
 		)
 		for port in soc.model.ports:
 			if port.wire.direction is ipxact.Direction.OUT and index > 0:
-				continue  # left open (step 7a)
+				continue  # left open
 			design.ad_hoc_connections.append(ipxact.AdHocConnection(
 				name=f"{name}_{port.name}",
 				internal_port_references=[
@@ -73,7 +72,7 @@ def _refused(library, output, message):
 	assert list(output.iterdir()) == []
 
 
-# Decision 1: one module per design, one file each, by the rules of the top.
+# One module per design, one file each, by the rules of the top.
 
 def test_export_writes_a_module_per_design(example, tmp_path):
 	files = _export(_chip(example), tmp_path)
@@ -108,7 +107,7 @@ def test_hand_written_file_of_any_module_keeps_every_file_unwritten(example, tmp
 	assert [path.name for path in tmp_path.iterdir()] == ["soc_a.sv"]
 
 
-# Decision 3: parameters for a sub-design are refused.
+# Parameters for a sub-design are refused.
 
 def test_parameter_values_on_a_hierarchical_instance_are_refused(example, tmp_path):
 	library = _chip(example)
@@ -139,7 +138,7 @@ def test_sub_design_missing_from_the_library_is_refused(example, tmp_path):
 	_refused(library, tmp_path, "instantiates design example.org:design:missing:1.0, which is not")
 
 
-# Decision 4: reuse, name clashes and loops.
+# Reuse, name clashes and loops.
 
 def test_component_instantiated_twice_is_one_module(example, tmp_path):
 	files = _export(_chip(example, instances=("soc", "soc2")), tmp_path)

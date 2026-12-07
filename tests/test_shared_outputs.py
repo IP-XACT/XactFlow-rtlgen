@@ -1,6 +1,6 @@
-"""Step 9c: an output that several nets share. It stays on the first bus net it is on, and every
-other net it is on, a bus net or an ad hoc one, is driven from that net by an assign. Each case
-makes the bus's outputs shared: m0_paddr_o is on bus_to_uart's PADDR net."""
+"""An output that several nets share. It stays on the first bus net it is on, and every other net
+it is on, a bus net or an ad hoc one, is driven from that net by an assign. Each case makes the
+bus's outputs shared: m0_paddr_o is on bus_to_uart's PADDR net."""
 import copy
 import dataclasses
 import re
@@ -78,7 +78,7 @@ def _tap(linked, connection, port, bits=None, keep=False):
 		linked.ad_hoc_connections[connection][0] = tap
 
 
-# Decisions 1 and 2: an output on several bus nets, the whole of each.
+# An output on several bus nets, the whole of each.
 
 def test_output_on_two_bus_nets_drives_the_second_from_the_first(linked):
 	_share(linked)
@@ -164,7 +164,7 @@ def test_inout_on_two_bus_nets_is_refused(linked):
 		_bus_nets(linked)
 
 
-# Decision 3: an output on a bus net that ad hoc connections also take.
+# An output on a bus net that ad hoc connections also take.
 
 def test_output_taken_by_an_ad_hoc_connection_drives_its_net(linked):
 	_tap(linked, GPIO_O, "m0_paddr_o", ("15", "0"))

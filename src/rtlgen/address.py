@@ -6,12 +6,12 @@ from .helpers import _MARKER, _check_name, _resolver, _whole_number
 
 
 def _package_text(linked, package, windows):
-	"""The address-map package, named package, of a linked design with decoders (step 10c):
-	for each decoder in design order, a comment naming it, then for each of its windows
-	(_windows) '<INSTANCE>_<INTERFACE>_BASE', '_SIZE' and '_END', END being BASE + SIZE, the
-	first address after the window, each a 'localparam longint unsigned' in 64-bit hex
-	(decisions 4 to 7). Refused, naming the window: a name that is not a simple identifier (D5),
-	two windows that give one name, and an END that does not fit 64 bits."""
+	"""The address-map package, named package, of a linked design with decoders: for each decoder
+	in design order, a comment naming it, then for each of its windows (_windows)
+	'<INSTANCE>_<INTERFACE>_BASE', '_SIZE' and '_END', END being BASE + SIZE, the first address
+	after the window, each a 'localparam longint unsigned' in 64-bit hex. Refused, naming the
+	window: a name that is not a simple identifier (D5), two windows that give one name, and an END
+	that does not fit 64 bits."""
 	blocks = []
 	owners = {}
 	for instance, decoder in windows.items():
@@ -41,18 +41,18 @@ def _package_text(linked, package, windows):
 
 
 def _windows(linked):
-	"""The address windows of the decoders among a design's instances (step 10b): instance name
-	-> [(bus interface name, base, size)], in design order, and each decoder's windows in its
-	component's bus interface order. A decoder is an instance whose component has a target
-	interface with transparentBridge elements (decision 8): addresses pass through it unchanged
-	(IEEE 1685-2022 6.7.6.2). Its windows are the initiator interfaces those bridges reference,
-	each with its baseAddress, the base, and the range of the address space its addressSpaceRef
-	names, the size (6.7.5.2, 13.5), worked out with the instance's parameter values (_resolver).
-	Refused, naming the instance and the interface: an opaque bridge (a subspaceMap in a memory map
-	of the component), a bridge to an interface that is not an initiator (SCR 3.6), an initiator
-	with no addressSpaceRef or no baseAddress, an addressSpaceRef that names no address space of
-	the component, addressUnitBits other than 8, and a base or range that cannot be worked out,
-	is not a whole number, or is negative (the base) or 0 (the range)."""
+	"""The address windows of the decoders among a design's instances: instance name -> [(bus
+	interface name, base, size)], in design order, and each decoder's windows in its component's
+	bus interface order. A decoder is an instance whose component has a target interface with
+	transparentBridge elements: addresses pass through it unchanged (IEEE 1685-2022 6.7.6.2). Its
+	windows are the initiator interfaces those bridges reference, each with its baseAddress, the
+	base, and the range of the address space its addressSpaceRef names, the size (6.7.5.2, 13.5),
+	worked out with the instance's parameter values (_resolver). Refused, naming the instance and
+	the interface: an opaque bridge (a subspaceMap in a memory map of the component), a bridge to
+	an interface that is not an initiator (SCR 3.6), an initiator with no addressSpaceRef or no
+	baseAddress, an addressSpaceRef that names no address space of the component, addressUnitBits
+	other than 8, and a base or range that cannot be worked out, is not a whole number, or is
+	negative (the base) or 0 (the range)."""
 	windows = {}
 	for name, instance in linked.instances.items():
 		component = instance.component

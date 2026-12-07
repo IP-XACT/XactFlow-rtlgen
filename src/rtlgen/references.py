@@ -24,14 +24,13 @@ def _ad_hoc_references(linked, name):
 
 
 def _selection(linked, connection, reference):
-	"""The bits of its port that a port reference of an ad hoc connection selects (step 7d
-	decision 3, and step 7e decision 3 for a top port): None for the whole port, or (left, right)
-	in the port's numbering. The range is in the design, so its bounds are worked out with the
-	design's parameters (IEEE 1685-2022 E.3.7), and the port's own with its instance's, or with
-	the containing component's for a top port (D14). They must be whole numbers inside the
-	port's bounds, running the same way as them (decision 2), or one bit. A range that covers the
-	whole port is the whole port. Indices, a partSelect with no range and one on a port with no
-	vector are refused."""
+	"""The bits of its port that a port reference of an ad hoc connection selects (for a top port):
+	None for the whole port, or (left, right) in the port's numbering. The range is in the design,
+	so its bounds are worked out with the design's parameters (IEEE 1685-2022 E.3.7), and the
+	port's own with its instance's, or with the containing component's for a top port (D14). They
+	must be whole numbers inside the port's bounds, running the same way as them, or one bit. A
+	range that covers the whole port is the whole port. Indices, a partSelect with no range and one
+	on a port with no vector are refused."""
 	part_select = reference.source.part_select
 	if part_select is None:
 		return None
@@ -84,8 +83,8 @@ def _check_reference(connection, reference):
 
 
 def _check_external(connection, external):
-	"""Refuse a top-port reference that rtlgen can't write yet (decisions 10 and 11). A
-	partSelect is checked in _selection (step 7e)."""
+	"""Refuse a top-port reference that rtlgen can't write yet. A partSelect is checked in
+	_selection."""
 	where = f"ad hoc connection '{connection}' connects top port '{external.port.name}'"
 	if external.port.wire is None:
 		raise ValueError(

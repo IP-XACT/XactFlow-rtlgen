@@ -59,10 +59,9 @@ def _module_parameter_value(parameter, resolve, instance):
 
 
 def _evaluated_text(value, parameter, instance):
-	"""A module parameter's worked-out value as written: plain decimal (D7), or, for a whole
-	number wider than 32 bits, sized hex at its own bit length (step 10a, decision 9), as a plain
-	decimal is a 32-bit number in SystemVerilog (IEEE 1800-2017 5.7.1). A negative number that
-	wide is refused."""
+	"""A module parameter's worked-out value as written: plain decimal (D7), or, for a whole number
+	wider than 32 bits, sized hex at its own bit length, as a plain decimal is a 32-bit number in
+	SystemVerilog (IEEE 1800-2017 5.7.1). A negative number that wide is refused."""
 	if not isinstance(value, int) or value.bit_length() <= 32:
 		return str(value)
 	if value < 0:
@@ -75,10 +74,10 @@ def _evaluated_text(value, parameter, instance):
 
 def _package_value(parameter, resolve, instance):
 	"""A module parameter's value when it comes to a name from a SystemVerilog package,
-	'pkg::NAME', written as it stands (step 9a decisions 1 and 2): its own value, or, while the
-	value is exactly one parameter's name, that parameter's value in this design. None when it
-	comes to anything else. Refused when the module parameter or a parameter on the way has a
-	minimum or maximum, which can't be checked against a package name (decision 3)."""
+	'pkg::NAME', written as it stands: its own value, or, while the value is exactly one
+	parameter's name, that parameter's value in this design. None when it comes to anything else.
+	Refused when the module parameter or a parameter on the way has a minimum or maximum, which
+	can't be checked against a package name."""
 	limited = []
 	current, names = parameter, []
 	while True:

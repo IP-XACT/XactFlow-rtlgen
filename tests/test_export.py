@@ -1,4 +1,4 @@
-"""1a and 1b: the plugin is found, exports the example, and refuses what it cannot handle."""
+"""The plugin is found, exports the example, and refuses what it cannot handle."""
 import copy
 
 import ipxact
@@ -83,7 +83,7 @@ def test_library_errors_are_refused(library, tmp_path):
 
 
 def test_library_errors_the_design_does_not_use_are_refused(library, tmp_path):
-	"""The whole library is checked, as the xactflow CLI does (step 9d)."""
+	"""The whole library is checked, as the xactflow CLI does."""
 	assert library.add(_component_copy(library, "unused"))
 	assert not library.add(_component_copy(library, "unused"))
 	with pytest.raises(ValueError, match="the library has errors: duplicate VLNV .*unused"):

@@ -1,7 +1,7 @@
-"""Step 7g: logical ranges and partSelects in the port maps of bus interconnections. The cases
-change bus_to_uart: bus (end 0) is the initiator and uart (end 1) the target. Several pack PSEL
-and PENABLE into one 2-bit port of uart, psel_i, as Triglav's interconnects pack one bus per
-slice of a wide port."""
+"""Logical ranges and partSelects in the port maps of bus interconnections. The cases change
+bus_to_uart: bus (end 0) is the initiator and uart (end 1) the target. Several pack PSEL and
+PENABLE into one 2-bit port of uart, psel_i, as Triglav's interconnects pack one bus per slice of a
+wide port."""
 import dataclasses
 import re
 
@@ -74,7 +74,7 @@ def _tie_psel_bit_0(linked, value):
 	)]
 
 
-# Decision 1: one net per logical port, numbered like it, covering every bit either end maps.
+# One net per logical port, numbered like it, covering every bit either end maps.
 
 @pytest.mark.parametrize(
 	"bounds, logical_range, written",
@@ -103,7 +103,7 @@ def test_export_writes_the_slice(library, linked, tmp_path):
 	assert (tmp_path / "soc_a.sv").read_text() == expected
 
 
-# Decision 2: bits only one end maps: an output's are driven and not read, an input's refused.
+# Bits only one end maps: an output's are driven and not read, an input's refused.
 
 def test_input_bits_only_its_end_maps_are_refused(linked):
 	_set_range(linked, "uart", "paddr_i", "63", "0")
@@ -115,14 +115,14 @@ def test_input_bits_only_its_end_maps_are_refused(linked):
 		_bus_nets(linked)
 
 
-# Decision 3: a port reached in parts is a concatenation; bus and ad hoc pieces may share it.
+# A port reached in parts is a concatenation; bus and ad hoc pieces may share it.
 
 def test_port_packed_with_two_logical_ports_is_a_concatenation(linked):
 	_pack_psel(linked)
 	assert "    .psel_i({bus_to_uart_PSEL, bus_to_uart_PENABLE}),\n" in _instance_lines(linked)
 
 
-def test_input_bits_no_port_map_reaches_are_refused(linked):  # step 7d decision 5
+def test_input_bits_no_port_map_reaches_are_refused(linked):
 	_set_range(linked, "uart", "psel_i", "1", "0")
 	_map(linked, "uart", "PSEL").part_select = ipxact.PartSelect(range=_range("1", "1"))
 	message = (
@@ -150,7 +150,7 @@ def test_bits_on_a_bus_net_and_tied_ad_hoc_are_refused(linked):
 		_bus_nets(linked)
 
 
-def test_default_fills_its_slice(linked):  # with step 7f
+def test_default_fills_its_slice(linked):
 	_pack_psel(linked)
 	port_maps = _end(linked, "bus").bus_interface.abstraction_types[0].port_maps
 	port_maps[:] = [m for m in port_maps if m.logical_port != "PSEL"]
@@ -163,7 +163,7 @@ def test_default_fills_its_slice(linked):  # with step 7f
 	assert _bus_nets(linked)[1]["uart"]["psel_i"] == expected
 
 
-# Decision 4: which ranges are accepted.
+# Which ranges are accepted.
 
 def test_part_select_takes_the_instances_parameters(linked):
 	_pack_psel(linked)
@@ -192,8 +192,8 @@ def test_logical_port_mapped_twice_at_separate_bits(linked):  # SCR 6.20
 		(("40", "33"), None, "to part of port 'paddr_i' [40:33], outside the port's bounds [31:0]"),
 		(("7", "0"), ("15", "0"), "as logical bits [15:0] (16 bits) to 8 physical bits"),
 		(None, ("-1", "0"), "the left bound of its range, -1, works out to -1"),
-		(("7", "0"), ("0", "7"), "as logical bits [0:7], an ascending range"),  # decision 5
-		(("0", "7"), None, "[0:7], which runs against the port's [31:0]"),  # decision 5
+		(("7", "0"), ("0", "7"), "as logical bits [0:7], an ascending range"),
+		(("0", "7"), None, "[0:7], which runs against the port's [31:0]"),
 	],
 )
 def test_range_rtlgen_cant_map_is_refused(linked, part_select, logical_range, message):

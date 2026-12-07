@@ -1,5 +1,5 @@
-"""Step 7c: ad hoc connections with a tiedValue. Each case ties one of the linked example's ad
-hoc connections, keeping only the port references it names."""
+"""Ad hoc connections with a tiedValue. Each case ties one of the linked example's ad hoc
+connections, keeping only the port references it names."""
 import dataclasses
 import re
 
@@ -48,7 +48,7 @@ def _reference(linked, connection, instance, port_name):
 	)
 
 
-# Decisions 1 and 2: a tie is the constant in the port's connection, sized to the port.
+# A tie is the constant in the port's connection, sized to the port.
 
 @pytest.mark.parametrize(
 	"bounds, value, written",
@@ -99,13 +99,12 @@ def test_port_listed_twice_in_a_tie_is_written_once(linked):
 	assert _instance_lines(linked).count(".irq_i(1'b1)") == 1
 
 
-# Decision 3: a value ties an instance input or drives a top output; on any other port it is
-# refused.
+# A value ties an instance input or drives a top output; on any other port it is refused.
 
 def test_tie_on_a_top_output_is_an_assign(linked):
 	_tie(linked, TX, "1", "top")
 	assert _assign_lines(linked) == "  assign uart_tx_o = 1'b1;\n\n"
-	assert "    .tx_o(),\n" in _instance_lines(linked)  # uart.tx_o is now open (step 7a)
+	assert "    .tx_o(),\n" in _instance_lines(linked)  # uart.tx_o is now open
 
 
 def test_export_writes_the_assign_after_the_wires(library, tmp_path):
@@ -144,8 +143,7 @@ def test_tie_on_a_top_inout_is_refused(linked):
 		_instance_lines(linked)
 
 
-# Decision 4: 'open' leaves every port it names open, inputs and outputs, instance and top
-# ports.
+# 'open' leaves every port it names open, inputs and outputs, instance and top ports.
 
 @pytest.mark.parametrize("value", ["open", " open "])
 def test_open_tie_leaves_instance_ports_open(linked, value):
@@ -168,7 +166,7 @@ def test_open_tie_on_a_top_input_leaves_it_unused(linked):
 	assert _assign_lines(linked) == ""
 
 
-# Decision 5: 'default' ties a port to its own default value.
+# 'default' ties a port to its own default value.
 
 def _give_default(linked, instance, port_name, *values):
 	_port(linked, instance, port_name).wire.drivers = [
@@ -228,7 +226,7 @@ def test_default_tie_on_a_driver_rtlgen_cant_write_is_refused(linked, change, me
 		_instance_lines(linked)
 
 
-def test_default_value_too_big_for_the_port_is_refused(linked):  # decision 7
+def test_default_value_too_big_for_the_port_is_refused(linked):
 	_give_default(linked, "cpu", "irq_i", "4'hF")
 	_tie(linked, IRQ, "default", "irq_i")
 	message = "(1 bit) to its default value 4'hF, which works out to 15: too big for the port"
@@ -236,7 +234,7 @@ def test_default_value_too_big_for_the_port_is_refused(linked):  # decision 7
 		_instance_lines(linked)
 
 
-# Decision 6: a tied port can't be in another connection.
+# A tied port can't be in another connection.
 
 def test_tied_port_in_another_ad_hoc_connection_is_refused(linked):
 	_tie(linked, IRQ, "0", "irq_i")
@@ -281,7 +279,7 @@ def test_tied_port_on_a_bus_net_is_refused(linked):
 		_instance_lines(linked)
 
 
-# Decision 7: the value must be a whole number from 0 to 2^W - 1.
+# The value must be a whole number from 0 to 2^W - 1.
 
 @pytest.mark.parametrize(
 	"bounds, value, message",

@@ -1,7 +1,7 @@
-"""Step 10c: a generated module with decoders gets an address-map package,
-<module>_addr_map_pkg.sv, with each window's base, size and end (decisions 4 to 7). As in step
-10b, the example's bus becomes a transparent bridge from its targets s0 and s1 to its initiators
-m0 to m2, each with an address space and a base address."""
+"""A generated module with decoders gets an address-map package, <module>_addr_map_pkg.sv, with
+each window's base, size and end. As in test_windows.py, the example's bus becomes a transparent
+bridge from its targets s0 and s1 to its initiators m0 to m2, each with an address space and a
+base address."""
 import copy
 import re
 

@@ -209,20 +209,20 @@ RX = "uart_rx_i_to_uart_rx_i"
 TX = "uart_tx_o_to_uart_tx_o"
 
 
-def test_instance_output_on_a_top_input_is_refused(linked):  # decision 8
+def test_instance_output_on_a_top_input_is_refused(linked):
 	_port(linked, "uart", "rx_i").wire.direction = ipxact.Direction.OUT
 	with pytest.raises(ValueError, match="drives top input 'uart_rx_i' from instance output.* uart.rx_i"):
 		_ad_hoc_nets(linked)
 
 
-def test_top_output_with_no_driver_is_refused(linked):  # decision 8
+def test_top_output_with_no_driver_is_refused(linked):
 	_port(linked, "uart", "tx_o").wire.direction = ipxact.Direction.IN
 	with pytest.raises(ValueError, match="top output 'uart_tx_o', but no output or inout drives it"):
 		_ad_hoc_nets(linked)
 
 
 @pytest.mark.parametrize("instance, port_name", [("uart", "rx_i"), ("uart", "tx_o")])
-def test_inout_on_a_top_port_is_accepted(linked, instance, port_name):  # decision 8
+def test_inout_on_a_top_port_is_accepted(linked, instance, port_name):
 	_port(linked, instance, port_name).wire.direction = ipxact.Direction.INOUT
 	_ad_hoc_nets(linked)
 
@@ -241,13 +241,13 @@ def _add_top_port(linked, name, direction):
 	linked.component.model.ports.append(ipxact.Port(name=name, wire=ipxact.WirePort(direction=direction)))
 
 
-def test_top_output_no_connection_reaches_is_refused(linked):  # decision 8
+def test_top_output_no_connection_reaches_is_refused(linked):
 	_add_top_port(linked, "spare_o", ipxact.Direction.OUT)
 	with pytest.raises(ValueError, match="top output 'spare_o' .* is not reached by any connection"):
 		_ad_hoc_nets(linked)
 
 
-def test_top_input_no_connection_reaches_is_accepted(linked):  # decision 9
+def test_top_input_no_connection_reaches_is_accepted(linked):
 	_add_top_port(linked, "spare_i", ipxact.Direction.IN)
 	_ad_hoc_nets(linked)
 
@@ -257,19 +257,19 @@ def _external(linked, connection):
 	return linked.ad_hoc_external_ports[connection][0]
 
 
-def test_non_wire_top_port_reference_is_refused(linked):  # decision 11
+def test_non_wire_top_port_reference_is_refused(linked):
 	_external(linked, TX).port.wire = None
 	with pytest.raises(ValueError, match="top port 'uart_tx_o', which is not a wire port"):
 		_ad_hoc_nets(linked)
 
 
-def test_phantom_top_port_reference_is_refused(linked):  # decision 10
+def test_phantom_top_port_reference_is_refused(linked):
 	_external(linked, TX).port.wire.direction = ipxact.Direction.PHANTOM
 	with pytest.raises(ValueError, match="top port 'uart_tx_o', which is phantom"):
 		_ad_hoc_nets(linked)
 
 
-def test_sub_port_reference_on_a_top_port_is_refused(linked):  # decision 11
+def test_sub_port_reference_on_a_top_port_is_refused(linked):
 	_external(linked, TX).source.sub_port_refs = [ipxact.SubPortReference(sub_port_ref="x")]
 	with pytest.raises(ValueError, match="top port 'uart_tx_o' through a subPortReference"):
 		_ad_hoc_nets(linked)
@@ -277,7 +277,7 @@ def test_sub_port_reference_on_a_top_port_is_refused(linked):  # decision 11
 
 def test_connection_between_top_ports_only_is_refused(library, tmp_path):
 	"""A connection that reaches no instance port is not in linked.ad_hoc_connections, but it is
-	still a net (step 7c)."""
+	still a net."""
 	design = next(library.targets(ipxact.Design))
 	tx = next(a for a in design.ad_hoc_connections if a.name == TX)
 	rx = next(a for a in design.ad_hoc_connections if a.name == RX)

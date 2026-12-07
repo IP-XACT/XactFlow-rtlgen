@@ -1,6 +1,6 @@
-"""Step 7d: part selects at the instance ends of ad hoc connections. Most cases widen cpu.irq_i
-to 8 bits and feed it from two connections: IRQ from uart.irq_o, and DEBUG, moved from
-cpu.debug_req_i (which is removed) to cpu.irq_i, from debug.debug_req_o."""
+"""Part selects at the instance ends of ad hoc connections. Most cases widen cpu.irq_i to 8 bits
+and feed it from two connections: IRQ from uart.irq_o, and DEBUG, moved from cpu.debug_req_i (which
+is removed) to cpu.irq_i, from debug.debug_req_o."""
 import copy
 import dataclasses
 import re
@@ -41,8 +41,8 @@ def _select(reference, left, right):
 
 
 def _move_debug_to_irq_i(linked):
-	"""Point DEBUG's reference to cpu.debug_req_i at cpu.irq_i instead, and remove
-	cpu.debug_req_i, which would be an open input (step 7a)."""
+	"""Point DEBUG's reference to cpu.debug_req_i at cpu.irq_i instead, and remove cpu.debug_req_i,
+	which would be an open input."""
 	references = linked.ad_hoc_connections[DEBUG]
 	index = next(i for i, r in enumerate(references) if r.port.name == "debug_req_i")
 	references[index] = dataclasses.replace(
@@ -74,7 +74,7 @@ def _tie(linked, connection, value, *keep):
 	references[:] = [r for r in references if r.port.name in keep]
 
 
-# Decision 1: a port connected in parts is a concatenation of the nets, from its left bit.
+# A port connected in parts is a concatenation of the nets, from its left bit.
 
 def test_port_in_parts_is_a_concatenation_from_its_left_bit(linked):
 	_split(linked)
@@ -123,7 +123,7 @@ def test_part_on_a_top_port_net_is_the_top_port(linked):
 	assert "    .tx_o({uart_tx_o, uart_tx_o_0_0}),\n" in _instance_lines(linked)
 
 
-# Decision 2: opposite bit orders are refused.
+# Opposite bit orders are refused.
 
 def test_parts_with_opposite_bit_orders_are_refused(linked):
 	_set_range(linked, "cpu", "irq_i", "7", "0")
@@ -134,7 +134,7 @@ def test_parts_with_opposite_bit_orders_are_refused(linked):
 		_ad_hoc_nets(linked)
 
 
-# Decision 3: which ranges are accepted.
+# Which ranges are accepted.
 
 @pytest.mark.parametrize(
 	"left, right, message",
@@ -190,7 +190,7 @@ def test_part_of_a_port_with_no_range_is_refused(linked):
 		_ad_hoc_nets(linked)
 
 
-# Decision 4: only connections at the same bits are one net; partial overlaps are refused.
+# Only connections at the same bits are one net; partial overlaps are refused.
 
 def test_connections_at_the_same_bits_are_one_net(linked):
 	_split(linked, low=("7", "4"))
@@ -216,7 +216,7 @@ def test_connections_at_bits_that_partly_overlap_are_refused(linked, high, low, 
 		_ad_hoc_nets(linked)
 
 
-# Decision 5: bits that no connection reaches.
+# Bits that no connection reaches.
 
 def test_input_bits_no_connection_reaches_are_refused(linked):
 	_set_range(linked, "cpu", "irq_i", "7", "0")
@@ -279,7 +279,7 @@ def test_export_declares_the_unused_wire_with_the_nets(library, linked, tmp_path
 	assert (tmp_path / "soc_a.sv").read_text() == expected
 
 
-# Decision 6: ties on part of a port.
+# Ties on part of a port.
 
 def test_tie_on_part_of_an_input_is_sized_to_the_part(linked):
 	_split(linked)
@@ -323,7 +323,7 @@ def test_tie_on_part_of_an_output_is_refused(linked):
 		_instance_lines(linked)
 
 
-def test_tie_and_net_at_the_same_bits_are_refused(linked):  # step 7c decision 6, by bits
+def test_tie_and_net_at_the_same_bits_are_refused(linked):  # by bits
 	_split(linked, low=("7", "4"))
 	_tie(linked, DEBUG, "0", "irq_i")
 	message = (

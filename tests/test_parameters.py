@@ -82,8 +82,8 @@ def test_value_that_cannot_be_worked_out_is_refused(linked, text):
 	assert isinstance(caught.value.__cause__, xactflow.ExpressionError)
 
 
-# Step 10a (decision 9): a worked-out value wider than 32 bits is sized hex at its own length, as
-# a plain decimal is a 32-bit number in SystemVerilog (IEEE 1800-2017 5.7.1).
+# A worked-out value wider than 32 bits is sized hex at its own length, as a plain decimal is a
+# 32-bit number in SystemVerilog (IEEE 1800-2017 5.7.1).
 
 @pytest.mark.parametrize(
 	"value, written",

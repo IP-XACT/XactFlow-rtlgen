@@ -10,12 +10,12 @@ from .wiring import _port_connections
 
 
 def _instance_lines(linked):
-	"""Each instance, in design order: '  <module> <instance> ();', with its module parameters
-	one per line in '#( ... )' and its ports one per line in '( ... )', in the component's port
-	order, when it has any (steps 2 to 4): a connected or tied port with what _port_connections
-	gives (a net, a constant, a concatenation for a port connected in parts), an open one as
-	'.<port>()' (step 7a, _open_port). A hierarchical instance is written with the module of its
-	sub-design (_sub_design, step 8b), which has no parameters."""
+	"""Each instance, in design order: '  <module> <instance> ();', with its module parameters one
+	per line in '#( ... )' and its ports one per line in '( ... )', in the component's port order,
+	when it has any: a connected or tied port with what _port_connections gives (a net, a constant,
+	a concatenation for a port connected in parts), an open one as '.<port>()' (_open_port). A
+	hierarchical instance is written with the module of its sub-design (_sub_design), which has no
+	parameters."""
 	connections, _ = _port_connections(linked)
 	lines = ""
 	for instance in linked.instances.values():
@@ -52,10 +52,9 @@ def _instance_lines(linked):
 
 def _open_port(instance, port):
 	"""Whether an open port of an instance, one that no connection reaches, is written as
-	'.<port>()' (step 7a). An output or an inout is, and a structured output (step 9b decision 2).
-	A phantom port is left out, as it is not in the module. An input is refused, as it would
-	float, and so are a transactional port, a structured port rtlgen can't write
-	(_structured_type) and an array port."""
+	'.<port>()'. An output or an inout is, and a structured output. A phantom port is left out, as
+	it is not in the module. An input is refused, as it would float, and so are a transactional
+	port, a structured port rtlgen can't write (_structured_type) and an array port."""
 	where = f"port '{port.name}' of instance '{instance.instance_name}'"
 	if port.structured is not None:
 		_structured_type(port, where, _resolver(instance))
@@ -79,9 +78,9 @@ def _open_port(instance, port):
 
 
 def _check_required_interfaces(linked, instance):
-	"""Refuse a bus interface of an instance with connectionRequired that no interconnection
-	uses (step 7a): IEEE 1685-2022 6.7.1.2 says the integration is then not valid, and xactflow
-	does not check it (SCR 2.15)."""
+	"""Refuse a bus interface of an instance with connectionRequired that no interconnection uses:
+	IEEE 1685-2022 6.7.1.2 says the integration is then not valid, and xactflow does not check it
+	(SCR 2.15)."""
 	used = {
 		end.bus_interface.name
 		for interconnection in linked.interconnections
@@ -98,10 +97,10 @@ def _check_required_interfaces(linked, instance):
 
 
 def _module_name(linked):
-	"""The name of the module generated for a linked design, as D1 decides it: the module that
-	the views instantiating the design name (_module_of), or the component's VLNV name for such a
-	view with no componentInstantiationRef, as Kactus2 writes hierarchical components (step 8a).
-	Refuses the top's own parameters (D8)."""
+	"""The name of the module generated for a linked design, as D1 decides it: the module that the
+	views instantiating the design name (_module_of), or the component's VLNV name for such a view
+	with no componentInstantiationRef, as Kactus2 writes hierarchical components. Refuses the top's
+	own parameters (D8)."""
 	if linked.design.parameters:
 		raise ValueError(
 			f"design {linked.vlnv} has parameters of its own: the top's parameters are not "
@@ -154,13 +153,13 @@ def _module_name(linked):
 
 def _top_port_lines(linked):
 	"""The module header's port lines, '  <direction> wire [<left>:<right>] <name>' (no range for
-	one bit): one for each port of the containing component, connected or not, in its order,
-	with its bounds worked out with the component's parameters and kept as they are (D14). A
-	structured port is '  <direction> <typeName> <name>', with no 'wire', so that a type with
-	2-state members can be declared (step 9b decision 2). A phantom port is not in the module, so
-	it is left out. A port rtlgen can't declare yet is refused: a transactional port, a
-	structured port _structured_type refuses, an array, one with several vectors (in
-	_port_range), or one whose name is not a legal identifier or is an instance's (D16, D17)."""
+	one bit): one for each port of the containing component, connected or not, in its order, with
+	its bounds worked out with the component's parameters and kept as they are (D14). A structured
+	port is '  <direction> <typeName> <name>', with no 'wire', so that a type with 2-state members
+	can be declared. A phantom port is not in the module, so it is left out. A port rtlgen can't
+	declare yet is refused: a transactional port, a structured port _structured_type refuses, an
+	array, one with several vectors (in _port_range), or one whose name is not a legal identifier
+	or is an instance's (D16, D17)."""
 	component = linked.component
 	model = component.model or ipxact.Model()
 	resolve = xactflow.parameter_resolver(component.parameters)
@@ -205,9 +204,9 @@ def _top_port_lines(linked):
 
 
 def _instance_instantiation(instance):
-	"""The component instantiation a leaf instance instantiates: the one its component's views
-	with a componentInstantiationRef lead to, which names the module (D4, _module_of). A
-	hierarchical instance is _sub_design's (step 8b)."""
+	"""The component instantiation a leaf instance instantiates: the one its component's views with
+	a componentInstantiationRef lead to, which names the module (D4, _module_of). A hierarchical
+	instance is _sub_design's."""
 	component = instance.component
 	model = component.model or ipxact.Model()
 	component_instantiations = {i.name: i for i in model.component_instantiations}
@@ -258,15 +257,14 @@ def _instance_instantiation(instance):
 
 
 def _sub_design(linked, instance):
-	"""For a hierarchical instance, its component's design linked against that component, so
-	that it can be generated as a module of its own (step 8b); None for a leaf instance. A
-	component is hierarchical when a view references a design (decision 2). Refused, naming the
-	views: a view that reaches its design only through a design configuration, views that
-	reference different designs, and a component that also has a view naming only an RTL
-	module, as choosing needs a design configuration. A view with a
-	designConfigurationInstantiationRef next to its designInstantiationRef uses the design.
-	Parameter values for the sub-design are refused (decision 3): on the instance and on the
-	design instantiation."""
+	"""For a hierarchical instance, its component's design linked against that component, so that
+	it can be generated as a module of its own; None for a leaf instance. A component is
+	hierarchical when a view references a design. Refused, naming the views: a view that reaches
+	its design only through a design configuration, views that reference different designs, and a
+	component that also has a view naming only an RTL module, as choosing needs a design
+	configuration. A view with a designConfigurationInstantiationRef next to its
+	designInstantiationRef uses the design. Parameter values for the sub-design are refused: on the
+	instance and on the design instantiation."""
 	component = instance.component
 	model = component.model or ipxact.Model()
 	who = f"component {component.vlnv} (instance '{instance.instance_name}')"
@@ -333,9 +331,9 @@ def _sub_design(linked, instance):
 
 
 def _component_instantiation(view, component_instantiations, where):
-	"""The component instantiation a view's componentInstantiationRef names, refusing one that
-	does not exist (D1, and D4 for instances). One with no moduleName is accepted: the
-	module is then the component's VLNV name (_module_of, step 8a)."""
+	"""The component instantiation a view's componentInstantiationRef names, refusing one that does
+	not exist (D1, and D4 for instances). One with no moduleName is accepted: the module is then
+	the component's VLNV name (_module_of)."""
 	component_instantiation = component_instantiations.get(view.component_instantiation_ref)
 	if component_instantiation is None:
 		raise ValueError(
@@ -347,5 +345,5 @@ def _component_instantiation(view, component_instantiations, where):
 
 def _module_of(component, instantiation):
 	"""The module a component instantiation names: its moduleName, or the component's VLNV name
-	when it has none, as IEEE 1685-2022 6.15.3.2 f says (step 8a)."""
+	when it has none, as IEEE 1685-2022 6.15.3.2 f says."""
 	return instantiation.module_name or component.vlnv.name

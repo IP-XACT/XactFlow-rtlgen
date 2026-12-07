@@ -1,7 +1,7 @@
-"""Step 10b: the address windows of decoders, read from transparent bridges (IEEE 1685-2022
-6.7.6.2, 6.7.5.2, 13.5). Each case turns the example's bus, an APB interconnect with targets s0
-and s1 and initiators m0 to m2, into a transparent bridge: both targets bridge to the three
-initiators, and each initiator has an address space and a base address."""
+"""The address windows of decoders, read from transparent bridges (IEEE 1685-2022 6.7.6.2, 6.7.5.2,
+13.5). Each case turns the example's bus, an APB interconnect with targets s0 and s1 and initiators
+m0 to m2, into a transparent bridge: both targets bridge to the three initiators, and each
+initiator has an address space and a base address."""
 import re
 
 import ipxact
@@ -82,7 +82,7 @@ def test_address_unit_bits_of_8_are_accepted(linked):
 	assert _windows(linked)["bus"][0] == ("m0", 0x0, 0x1000)
 
 
-# Decision 8: what rtlgen can't read is refused, naming the instance and the interface.
+# What rtlgen can't read is refused, naming the instance and the interface.
 
 WHERE = "instance 'bus' (component example.org:ip:apb_interconnect:1.0)"
 
