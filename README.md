@@ -4,7 +4,7 @@ A [XactFlow](https://github.com/IP-XACT/XactFlow) exporter plugin that generates
 SystemVerilog top-level module from an IEEE 1685-2022 (IP-XACT) design.
 
 It is being written step by step. Steps 1 to 10 are done: the plugin is registered with
-XactFlow as the `rtl` subcommand, links the design against its library, names the module from
+XactFlow as the `rtlgen` subcommand, links the design against its library, names the module from
 the component that holds the design, and writes the module with that component's ports and
 one instance per subcomponent, each named after the module its component gives, with its
 module parameters and their values in this design. Instances are wired to each other and to
@@ -31,7 +31,7 @@ standard top of the Triglav SoC and its address-map packages from standard IP-XA
 
 ```bash
 pip install xactflow-rtlgen        # or, from a clone: pip install -e .
-xactflow rtl <design.xml> --lib <dir> [--lib <dir> ...] --output <dir>
+xactflow rtlgen <design.xml> --lib <dir> [--lib <dir> ...] --output <dir>
 ```
 
 It writes `<module>.sv` into the output folder, and one more file for each hierarchical
@@ -39,7 +39,7 @@ subcomponent. It can also take a design straight from an
 importer, with no XML file in between:
 
 ```bash
-xactflow archidesc design.py --lib <dir> [--lib <dir> ...] --then rtl --output <dir>
+xactflow archidesc design.py --lib <dir> [--lib <dir> ...] --then rtlgen --output <dir>
 ```
 
 Since XactFlow 0.5.0 this also writes the importer's IP-XACT XML into the same folder; add

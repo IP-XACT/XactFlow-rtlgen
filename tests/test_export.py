@@ -12,7 +12,7 @@ from rtlgen import RtlExporter
 
 
 def test_xactflow_finds_the_plugin():
-	assert xactflow.discover_exporters()["rtl"] is RtlExporter
+	assert xactflow.discover_exporters()["rtlgen"] is RtlExporter
 
 
 def test_exports_the_example(library, tmp_path):
@@ -22,7 +22,7 @@ def test_exports_the_example(library, tmp_path):
 
 
 def test_cli_exports_the_example(example, tmp_path):
-	args = ["rtl", str(example.design_file), "--output", str(tmp_path)]
+	args = ["rtlgen", str(example.design_file), "--output", str(tmp_path)]
 	for folder in example.libs:
 		args += ["--lib", str(folder)]
 	assert main(args) == 0

@@ -19,7 +19,7 @@ from .address import _package_text, _windows
 
 
 class RtlExporter(xactflow.Exporter):
-	name = "rtl"
+	name = "rtlgen"
 
 	def export(self, library, output_dir, **options):
 		if options:

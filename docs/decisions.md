@@ -1191,7 +1191,7 @@ of unpacked structs and `subPorts` superseded, and item 4 limited to packed stru
 - **Why:** XactFlow records what it finds while reading the library in `library.diagnostics`:
   VLNVs used twice (SCR 1.1), the single-document SCR checks of every document, and, as
   warnings, the files it skips. The errors on components are reported nowhere else, as `link()`
-  checks only the design's own document. `xactflow rtl` already refuses to call any exporter
+  checks only the design's own document. `xactflow rtlgen` already refuses to call any exporter
   when the library or the link reports an error, anywhere in the library. A program that calls
   `RtlExporter().export()` itself skips that check; refusing the same errors keeps the two ways
   the same. rtlgen only reads what XactFlow found and checks nothing itself, so it repeats none
@@ -1507,3 +1507,19 @@ D32 item 4 to packed structs*
      against what XactFlow-sv asks for.
 - **Revisit if:** a design needs a connection to one field (`subPortReference`), a union or an
   interface, or XactFlow drops SCR 6.50.
+
+## D44. The command is `rtlgen`, after the package
+*2026-12-07 · active*
+
+- **Decision:** rtlgen is registered with XactFlow as `rtlgen`, so it runs as `xactflow rtlgen`
+  and `--then rtlgen`, and `RtlExporter.name` is `rtlgen` too. Up to 0.2.0 both were `rtl`, and
+  `xactflow rtl` no longer works.
+- **Why:** XactFlow names a plugin's command after its entry point, not after its `name`, and
+  every other plugin of the toolchain takes its package's name without `xactflow-`:
+  `xactflow-sv` is `sv`, `xactflow-archidesc` is `archidesc`, `xactflow-component` is
+  `component` and `xactflow-design` is `design`. `rtl` was never decided: it came with the first
+  skeleton.
+- **Considered:**
+  1. Keeping `rtl`: shorter, but the only plugin not named after its package, and a name any RTL
+     exporter could claim.
+- **Revisit if:** XactFlow sets its own rule for plugin names.

@@ -16,7 +16,7 @@ dependencies = [
 ]
 
 [project.entry-points."xactflow.exporters"]
-rtl = "rtlgen:RtlExporter"
+rtlgen = "rtlgen:RtlExporter"
 
 [tool.setuptools.packages.find]
 where = ["src"]
