@@ -81,7 +81,7 @@ def _logical_bits(port_map, width, resolve, maps):
 	range, or [width-1:0] when it has none (IEEE 1685-2022 B.1.7 b). A logical range must work out
 	to whole numbers of 0 or more, run down, and have as many bits as the physical side (SCR 6.18),
 	with maps leading the message. XactFlow checks SCR 6.18 on each component with the parameters'
-	default values; this check works with the instance's values (docs/scr-checks.md)."""
+	default values; this check works with the instance's values (D45)."""
 	if port_map.logical_range is None:
 		return (width - 1, 0)
 	left, right = _range_bounds(port_map.logical_range, resolve, f"{maps} (logical range)")
