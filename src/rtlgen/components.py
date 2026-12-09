@@ -131,18 +131,74 @@ def _module_name(linked):
 	return module_name
 
 
+def _top_views(linked):
+	"""(view name, language) for each view of the containing component that instantiates the
+	design through its designInstantiationRef, as _module_name finds them (D1). The language is its
+	component instantiation's, lowercase, '' when it has none or the view names none."""
+	model = linked.component.model or ipxact.Model()
+	design_instantiations = {i.name: i for i in model.design_instantiations}
+	component_instantiations = {i.name: i for i in model.component_instantiations}
+	views = []
+	for view in model.views:
+		design_instantiation = design_instantiations.get(view.design_instantiation_ref)
+		if design_instantiation is None or design_instantiation.design_ref.vlnv != linked.vlnv:
+			continue
+		instantiation = component_instantiations.get(view.component_instantiation_ref)
+		language = (instantiation.language or "") if instantiation is not None else ""
+		views.append((view.name, language.strip().lower()))
+	return views
+
+
+def _wire_type(port, views, where):
+	"""The type a top wire port is declared with (D46): for each view in views, the typeName of the
+	port's wireTypeDef for that view (one with that view in its viewRefs, or with none, which
+	applies to every view, C.29) when it is 'logic' or 'wire'. A port with no wireTypeDef, or with
+	no typeName or another one, such as a typedef, takes the view's language default (IEEE 1685-2022
+	6.15.11.2, Table 7): 'logic' for SystemVerilog, 'wire' for Verilog. 'wire' too for no language,
+	where the standard presumes no default, and for any other, whose default is not a SystemVerilog
+	type (VHDL's std_logic). An inout is always 'wire': it must be a net, and a wire carries logic
+	values. Refused: wireTypeDefs that leave the view out, which removes the port from it (C.29),
+	and views that give different types."""
+	types = {}
+	for view, language in views:
+		default = "logic" if language == "systemverilog" else "wire"
+		definitions = port.wire.wire_type_defs
+		if not definitions:
+			types[view] = default
+			continue
+		definition = next(
+			(d for d in definitions if not d.view_refs or view in [r.value for r in d.view_refs]),
+			None,
+		)
+		if definition is None:
+			raise ValueError(
+				f"{where} has wireTypeDefs for other views only, so it is not in view '{view}' "
+				"(IEEE 1685-2022 C.29): ports that only some views have are not supported yet"
+			)
+		type_name = (definition.type_name or "").strip()
+		types[view] = type_name if type_name in ("logic", "wire") else default
+	if len(set(types.values())) > 1:
+		listed = ", ".join(f"view '{view}' gives '{name}'" for view, name in types.items())
+		raise ValueError(f"the views give {where} different types: {listed}")
+	if port.wire.direction is ipxact.Direction.INOUT:
+		return "wire"
+	return next(iter(types.values()), "wire")
+
+
 def _top_port_lines(linked):
-	"""The module header's port lines, '  <direction> wire [<left>:<right>] <name>' (no range for
+	"""The module header's port lines, '  <direction> <type> [<left>:<right>] <name>' (no range for
 	one bit): one for each port of the containing component, connected or not, in its order, with
-	its bounds worked out with the component's parameters and kept as they are (D14). A structured
-	port is '  <direction> <typeName> <name>', with no 'wire', so that a type with 2-state members
-	can be declared. A phantom port is not in the module, so it is left out. A port rtlgen can't
-	declare yet is refused: a transactional port, a structured port _structured_type refuses, an
-	array, one with several vectors (in _port_range), or one whose name is not a legal identifier
-	or is an instance's (D16, D17)."""
+	its bounds worked out with the component's parameters and kept as they are (D14), and its type
+	'logic' or 'wire' as the component gives it (D46, _wire_type). A structured port is
+	'  <direction> <typeName> <name>', with no 'wire', so that a type with 2-state members can be
+	declared. A phantom port is not in the module, so it is left out. A port rtlgen can't declare
+	yet is refused: a transactional port, a structured port _structured_type refuses, an array, one
+	with several vectors (in _port_range), or one whose name is not a legal identifier or is an
+	instance's (D16, D17)."""
 	component = linked.component
 	model = component.model or ipxact.Model()
 	resolve = xactflow.parameter_resolver(component.parameters)
+	views = _top_views(linked)
 	lines = []
 	dir_kws = {
 		ipxact.Direction.IN: "input",
@@ -179,7 +235,8 @@ def _top_port_lines(linked):
 		else:
 			left, right = bounds
 			range_text = f" [{left}:{right}]"
-		lines.append(f"  {dir_kws[port.wire.direction]} wire{range_text} {port.name}")
+		wire_type = _wire_type(port, views, f"top port '{port.name}' of component {component.vlnv}")
+		lines.append(f"  {dir_kws[port.wire.direction]} {wire_type}{range_text} {port.name}")
 	return lines
 
 
@@ -297,7 +354,7 @@ def _sub_design(linked, instance):
 			"are not supported yet"
 		)
 	vlnv = next(iter(designs.values()))
-	design = linked.library.get_design(vlnv)  # XactFlow refuses a design not in the library (SCR 1.5)
+	design = linked.library.get_design(vlnv)  # not in the library: XactFlow refuses it (SCR 1.5)
 	sub = xactflow.link(design, linked.library, component=component)
 	errors = [d for d in sub.diagnostics if d.severity is xactflow.Severity.ERROR]
 	if errors:
