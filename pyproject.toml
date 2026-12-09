@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "xactflow-rtlgen"
-version = "0.3.1"
+version = "0.3.2"
 description = "XactFlow exporter plugin that generates a SystemVerilog top-level module from an IP-XACT design."
 readme = "README.md"
 license = "LGPL-3.0-only"
