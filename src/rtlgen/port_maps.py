@@ -6,11 +6,9 @@ import xactflow
 
 from .helpers import (
 	_check_name,
-	_overlaps,
 	_part_select_bits,
 	_port_range,
 	_range_bounds,
-	_range_text,
 	_resolver,
 )
 
@@ -56,9 +54,9 @@ def _port_map_pieces(where, bus_interface, excluded, ports, resolve, owner):
 	it carries. ports are its component's, and resolve and owner work out and name them: the port
 	maps are in the component, so they are worked out with its parameters, as port widths are
 	(D12). The partSelect follows _part_select_bits, the logical range _logical_bits.
-	Logical bits mapped twice are refused (SCR 6.20); physical bits mapped twice are refused in
-	_add_bus_piece. Informative port maps and those of the excluded ports are left out
-	(_wired_port_maps)."""
+	XactFlow refuses logical bits mapped twice (SCR 6.20, with the instance's values); physical bits
+	mapped twice are refused in _add_bus_piece. Informative port maps and those of the excluded
+	ports are left out (_wired_port_maps)."""
 	ports = {port.name: port for port in ports}
 	pieces = {}
 	for port_map in _wired_port_maps(bus_interface, excluded):
@@ -74,12 +72,6 @@ def _port_map_pieces(where, bus_interface, excluded, ports, resolve, owner):
 		bounds = bits if bits is not None else _port_range(port, resolve, owner)
 		width = 1 if bounds is None else abs(bounds[0] - bounds[1]) + 1
 		carried = _logical_bits(port_map, width, resolve, maps)
-		for other_port, other_bits, other in pieces.get(logical, []):
-			if _overlaps(carried, other):
-				raise ValueError(
-					f"{maps} twice at logical bits that overlap ({_range_text(other)} and "
-					f"{_range_text(carried)}): each logical bit is mapped once (SCR 6.20)"
-				)
 		pieces.setdefault(logical, []).append((port, bits, carried))
 	return pieces
 
@@ -88,7 +80,8 @@ def _logical_bits(port_map, width, resolve, maps):
 	"""The logical bits (left, right) a port map carries for width physical bits: its logical
 	range, or [width-1:0] when it has none (IEEE 1685-2022 B.1.7 b). A logical range must work out
 	to whole numbers of 0 or more, run down, and have as many bits as the physical side (SCR 6.18),
-	with maps leading the message."""
+	with maps leading the message. XactFlow checks SCR 6.18 on each component with the parameters'
+	default values; this check works with the instance's values (docs/scr-checks.md)."""
 	if port_map.logical_range is None:
 		return (width - 1, 0)
 	left, right = _range_bounds(port_map.logical_range, resolve, f"{maps} (logical range)")
@@ -208,11 +201,7 @@ def _check_port_maps(where, bus_interface, excluded, ports, owner):
 				f"{maps} to a sub-port of port '{physical}' (subPortReference): "
 				"sub-ports of structured ports are not supported yet"
 			)
-		port = ports.get(physical)
-		if port is None:
-			raise ValueError(
-				f"{maps} to port '{physical}', which the component does not have (SCR 2.19)"
-			)
+		port = ports[physical]  # XactFlow refuses a port the component does not have (SCR 2.19)
 		_check_name(physical, f"port name '{physical}' of {owner}")
 		if port.wire is None:
 			raise ValueError(

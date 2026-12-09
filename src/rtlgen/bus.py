@@ -323,8 +323,8 @@ def _top_default(linked, interconnection, logical, piece):
 	constant that drives a top output, or the bits of it the port map selects: the logical bits
 	they carry of the logical port's default value (7.5.5 Rule A, as _one_end_default does for an
 	instance input). None for a top input or inout, which is left unused. Refused: a top output
-	whose logical port has no default, as nothing drives it, and a logical port with match (SCR
-	6.33)."""
+	whose logical port has no default, as nothing drives it. XactFlow refuses a logical port with
+	match (SCR 6.33)."""
 	top = interconnection.hier_interfaces[0].bus_interface
 	pin, bits, _ = piece
 	where = (
@@ -419,12 +419,12 @@ def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 	connected to: for an input, the default value of the logical port in its abstraction definition
 	(IEEE 1685-2022 7.5.5 Rule A), as a sized constant (_sized_constant); None for a port left to
 	the other connections, which is an output or an inout (written open) or an input whose logical
-	port has no default (an open input, refused unless an ad hoc connection reaches it). Refused: a
-	logical port with match, which both ends must map (SCR 6.33), an input with a default that an
-	ad hoc connection also reaches, and an abstractionRef that sets parameter values of the
-	abstraction definition. piece is (port, bits, logical bits), as _port_map_pieces gives it:
-	the default may fill a slice of the port, and it takes the logical bits the port
-	map carries of the default (_default_constant)."""
+	port has no default (an open input, refused unless an ad hoc connection reaches it). Refused:
+	an input with a default that an ad hoc connection also reaches, and an abstractionRef that sets
+	parameter values of the abstraction definition. XactFlow refuses a logical port with match,
+	which both ends must map (SCR 6.33). piece is (port, bits, logical bits), as _port_map_pieces
+	gives it: the default may fill a slice of the port, and it takes the logical bits the port map
+	carries of the default (_default_constant)."""
 	instance = end.instance.instance_name
 	pin, bits, _ = piece
 	physical = pin.name
@@ -450,27 +450,14 @@ def _one_end_default(linked, interconnection, end, logical, piece, ad_hoc_bits):
 def _abstraction_port(linked, bus_interface, logical, where):
 	"""The abstractionRef of a bus interface, the abstraction definition it names, and that
 	definition's wire port for a logical port that only one side maps, with where leading the
-	messages. Refused: a definition that is not in the library, a logical port that is not a wire
-	port in it, and one with match, which both sides must map (SCR 6.33)."""
+	messages. XactFlow refuses a definition that is not in the library (SCR 1.2), a logical port
+	with match, which both sides must map (SCR 6.33), and a transactional logical port mapped to a
+	port that is not transactional (SCR 6.13), and rtlgen refuses a transactional port
+	(_check_port_maps), so the logical port here is a wire port."""
 	reference = bus_interface.abstraction_types[0].abstraction_ref
 	definition = linked.library.get_abstraction_definition(reference.vlnv)
-	if definition is None:
-		raise ValueError(
-			f"{where}, and its abstraction definition {reference.vlnv} is not in the library "
-			"(SCR 1.2)"
-		)
 	# A logical port that the definition does not define is SCR 6.1's, which XactFlow checks (D42).
 	port = next(p for p in definition.ports if p.logical_name == logical)
-	if port.wire is None:
-		raise ValueError(
-			f"{where}, and abstraction definition {definition.vlnv} defines '{logical}' as a "
-			"transactional port, not a wire port (SCR 6.13)"
-		)
-	if port.match:
-		raise ValueError(
-			f"{where}, but abstraction definition {definition.vlnv} sets match on it, so both ends "
-			"must map it (SCR 6.33)"
-		)
 	return reference, definition, port
 
 

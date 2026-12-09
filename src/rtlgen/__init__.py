@@ -62,14 +62,14 @@ def _modules(linked):
 	[(module name, text)]; then, in the same order, the address-map package of each of them that
 	has decoders (_package_text), as [(package name, text)]. Refused, naming both sides: two
 	components that give one module name, and a generated module named like a leaf module
-	instantiated anywhere in the hierarchy; a package named like a generated or leaf module; and a
-	hierarchy that loops back to a component above (SCR 1.42), naming the chain of instances. Every
-	refusal of a level refuses the whole export, so nothing is written."""
+	instantiated anywhere in the hierarchy; and a package named like a generated or leaf module.
+	XactFlow refuses a hierarchy that loops back to a component above (SCR 1.42), when the top
+	design links. Every refusal of a level refuses the whole export, so nothing is written."""
 	modules = {}  # module name -> (component VLNV, text)
 	leaves = {}  # leaf module name -> where it is instantiated
 	packages = {}  # package name -> (module name, text)
 
-	def visit(linked, chain):
+	def visit(linked):
 		module_name = _module_name(linked)
 		owner = linked.component.vlnv
 		if module_name in modules:
@@ -87,26 +87,16 @@ def _modules(linked):
 				where = f"instance '{instance.instance_name}' in design {linked.vlnv}"
 				leaves.setdefault(leaf, where)
 				continue
-			below = chain + [(sub.component.vlnv, instance.instance_name)]
-			if sub.component.vlnv in [vlnv for vlnv, name in chain]:
-				path = " -> ".join(
-					f"{vlnv}" if name is None else f"instance '{name}' of {vlnv}"
-					for vlnv, name in below
-				)
-				raise ValueError(
-					f"the design hierarchy loops back to a component above it ({path}): IEEE "
-					"1685-2022 SCR 1.42 forbids circular references"
-				)
-			subs.append((sub, below))
+			subs.append(sub)
 		modules[module_name] = (owner, _module_text(linked, module_name))
 		windows = _windows(linked)
 		if windows:
 			package = f"{module_name}_addr_map_pkg"
 			packages[package] = (module_name, _package_text(linked, package, windows))
-		for sub, below in subs:
-			visit(sub, below)
+		for sub in subs:
+			visit(sub)
 
-	visit(linked, [(linked.component.vlnv, None)])
+	visit(linked)
 	for leaf, where in leaves.items():
 		if leaf in modules:
 			raise ValueError(

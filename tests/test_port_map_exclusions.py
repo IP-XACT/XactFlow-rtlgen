@@ -2,10 +2,8 @@
 then counts as mapped by the other end only. The cases change PSLVERR in bus_to_uart, where
 bus.m0_pslverr_i (an input) and uart.pslverr_o (an output) map it."""
 import dataclasses
-import re
 
 import ipxact
-import pytest
 
 from rtlgen import _bus_nets, _instance_lines
 
@@ -64,13 +62,3 @@ def test_port_map_left_out_is_not_checked(linked):  # it connects nothing
 	port_map.invert = True  # refused on a port map that connects (D20)
 	_pslverr(linked).wire.default_value = ipxact.Expression(value="0")
 	_bus_nets(linked)
-
-
-def test_logical_port_with_match_left_out_at_one_end_is_refused(linked):  # SCR 6.33
-	_pslverr_map(linked, "uart").is_informative = True
-	_pslverr(linked).match = True
-	message = (
-		"of instance 'bus', but abstraction definition example.org:bus:apb4_rtl:1.0 sets match"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_bus_nets(linked)

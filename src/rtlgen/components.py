@@ -23,7 +23,6 @@ def _instance_lines(linked):
 			instance.instance_name,
 			f"instance name '{instance.instance_name}' in design {linked.vlnv}",
 		)
-		_check_required_interfaces(linked, instance)
 		sub = _sub_design(linked, instance)
 		if sub is None:
 			instantiation = _instance_instantiation(instance)
@@ -75,25 +74,6 @@ def _open_port(instance, port):
 			"or tie it with an ad hoc connection's tiedValue (a value, 'default' or 'open')"
 		)
 	return True
-
-
-def _check_required_interfaces(linked, instance):
-	"""Refuse a bus interface of an instance with connectionRequired that no interconnection uses:
-	IEEE 1685-2022 6.7.1.2 says the integration is then not valid, and xactflow does not check it
-	(SCR 2.15)."""
-	used = {
-		end.bus_interface.name
-		for interconnection in linked.interconnections
-		for end in interconnection.endpoints
-		if end.instance.instance_name == instance.instance_name
-	}
-	for bus_interface in instance.component.bus_interfaces:
-		if bus_interface.connection_required and bus_interface.name not in used:
-			raise ValueError(
-				f"bus interface '{bus_interface.name}' of instance '{instance.instance_name}' "
-				"requires a connection (connectionRequired), but no interconnection uses it: "
-				"IEEE 1685-2022 6.7.1.2 makes the design not valid (SCR 2.15)"
-			)
 
 
 def _module_name(linked):
@@ -264,7 +244,8 @@ def _sub_design(linked, instance):
 	component that also has a view naming only an RTL module, as choosing needs a design
 	configuration. A view with a designConfigurationInstantiationRef next to its
 	designInstantiationRef uses the design. Parameter values for the sub-design are refused: on the
-	instance and on the design instantiation."""
+	instance and on the design instantiation. XactFlow refuses a design that is not in the library
+	when the design above links (SCR 1.5)."""
 	component = instance.component
 	model = component.model or ipxact.Model()
 	who = f"component {component.vlnv} (instance '{instance.instance_name}')"
@@ -316,11 +297,7 @@ def _sub_design(linked, instance):
 			"are not supported yet"
 		)
 	vlnv = next(iter(designs.values()))
-	design = linked.library.get_design(vlnv)
-	if design is None:
-		raise ValueError(
-			f"{who} instantiates design {vlnv}, which is not in the library (SCR 1.2, 1.5)"
-		)
+	design = linked.library.get_design(vlnv)  # XactFlow refuses a design not in the library (SCR 1.5)
 	sub = xactflow.link(design, linked.library, component=component)
 	errors = [d for d in sub.diagnostics if d.severity is xactflow.Severity.ERROR]
 	if errors:

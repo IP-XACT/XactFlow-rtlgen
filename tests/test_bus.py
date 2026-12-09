@@ -151,13 +151,6 @@ def test_port_map_rtlgen_cannot_wire_is_refused(linked, field, value, message):
 		_bus_nets(linked)
 
 
-def test_logical_port_mapped_twice_is_refused(linked):  # at the same logical bits: SCR 6.20
-	port_maps = _uart_port_maps(linked)
-	port_maps.append(dataclasses.replace(port_maps[0], physical_port="pprot_i"))
-	with pytest.raises(ValueError, match="instance 'uart' .* logical port 'PADDR' twice"):
-		_bus_nets(linked)
-
-
 def test_port_mapped_twice_is_refused(linked):  # at the same physical bits
 	pprot = _uart_port_maps(linked)[1]
 	pprot.physical_port = "paddr_i"
@@ -170,12 +163,6 @@ def test_port_mapped_twice_is_refused(linked):  # at the same physical bits
 		"and port 'paddr_i' of instance 'uart' on bus net 'bus_to_uart_PADDR'"
 	)
 	with pytest.raises(ValueError, match=message):
-		_bus_nets(linked)
-
-
-def test_missing_physical_port_is_refused(linked):  # SCR 2.19, which xactflow does not check
-	_uart_port_maps(linked)[0].physical_port = "nope"
-	with pytest.raises(ValueError, match="to port 'nope', which the component does not have"):
 		_bus_nets(linked)
 
 

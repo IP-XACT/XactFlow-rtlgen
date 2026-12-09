@@ -79,7 +79,7 @@ def _tie_constant(linked, connection, port, bits, resolve, owner, where):
 	ties = f"ad hoc connection '{connection.name}' ties {where} ({width} bit{'s' * (width > 1)})"
 	text = connection.tied_value.value.strip()
 	if text == "default":
-		text = _default_value(port, ties)  # refuses an output first: it has none (SCR 6.23)
+		text = _default_value(port, ties)
 		if bits is not None:
 			raise ValueError(
 				f"{ties} to its default value ('default'): the default value of part of a port is "
@@ -104,24 +104,15 @@ def _sized_constant(text, width, resolve, what):
 
 def _default_value(port, ties):
 	"""The default value of a port tied with tiedValue 'default': the defaultValue of its one
-	driver. A port with none is refused (SCR 6.25, and SCR 6.23 for an output), and so is a driver
-	rtlgen can't write."""
+	driver. XactFlow refuses a port with no default value (SCR 6.25), an output included, as an
+	output has no driver (SCR 6.23). A driver rtlgen can't write is refused."""
 	ties += " to its default value ('default')"
-	if port.wire.direction is ipxact.Direction.OUT:
-		raise ValueError(f"{ties}, but an output has no default value (SCR 6.23)")
 	drivers = port.wire.drivers
-	if not drivers:
-		raise ValueError(f"{ties}, but the port has none (SCR 6.25)")
 	if len(drivers) > 1:
 		raise ValueError(
 			f"{ties}, but the port has {len(drivers)} drivers: several are not supported yet"
 		)
 	driver = drivers[0]
-	if driver.default_value is None:
-		raise ValueError(
-			f"{ties}, but its driver is a clockDriver or singleShotDriver, not a default value "
-			"(SCR 6.25)"
-		)
 	if driver.range is not None or driver.view_refs:
 		raise ValueError(
 			f"{ties}, but its driver is only for part of the port (range) or for some views "

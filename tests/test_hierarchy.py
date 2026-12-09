@@ -131,13 +131,6 @@ def test_sub_design_with_parameters_is_refused(example, tmp_path):  # D8 at ever
 	_refused(library, tmp_path, "design example.org:design:soc_a.design:1.0 has parameters")
 
 
-def test_sub_design_missing_from_the_library_is_refused(example, tmp_path):
-	library = _chip(example)
-	instantiation = _soc(library).model.design_instantiations[0]
-	instantiation.design_ref = ipxact.VLNVRef("example.org", "design", "missing", "1.0")
-	_refused(library, tmp_path, "instantiates design example.org:design:missing:1.0, which is not")
-
-
 # Reuse, name clashes and loops.
 
 def test_component_instantiated_twice_is_one_module(example, tmp_path):
@@ -160,15 +153,3 @@ def test_two_components_giving_one_module_name_are_refused(example, tmp_path):
 		ipxact.ComponentInstantiation(name="rtl", module_name="soc_a")
 	)
 	_refused(library, tmp_path, "both give module 'soc_a'")
-
-
-def test_hierarchy_that_loops_is_refused(example, tmp_path):  # SCR 1.42
-	library = _chip(example)
-	library.get_design(SOC_DESIGN).component_instances.append(
-		ipxact.ComponentInstance(instance_name="loop", component_ref=_ref(CHIP))
-	)
-	message = (
-		"loops back to a component above it (test.org:design:chip:1.0 -> instance 'soc' of "
-		"example.org:design:soc_a.component:1.0 -> instance 'loop' of test.org:design:chip:1.0)"
-	)
-	_refused(library, tmp_path, message)

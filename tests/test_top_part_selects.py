@@ -304,7 +304,6 @@ def test_tie_on_a_top_output_slice(library, value, assigns):
 @pytest.mark.parametrize(
 	"value, message",
 	[
-		("default", "an output has no default value (SCR 6.23)"),
 		(
 			"9'h100",
 			"ties bits [15:8] of top port 'gpio_o' (8 bits) to 9'h100, which works out to 256",

@@ -95,13 +95,6 @@ def test_opaque_bridge_is_refused(linked):
 	_refused(linked, f"{WHERE}: memory map 'map' maps initiator interface 'm0' in a subspaceMap")
 
 
-@pytest.mark.parametrize("reference", ["m9", "s1"])
-def test_bridge_to_no_initiator_is_refused(linked, reference):  # SCR 3.6
-	_bridge(linked, bridged=("m0", reference))
-	message = f"a transparentBridge references '{reference}', which is not an initiator interface"
-	_refused(linked, f"{WHERE}: {message} of the component (SCR 3.6)")
-
-
 @pytest.mark.parametrize(
 	"change, message",
 	[

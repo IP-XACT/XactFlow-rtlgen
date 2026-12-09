@@ -173,7 +173,7 @@ def test_part_select_takes_the_instances_parameters(linked):
 	assert "    .psel_i({bus_to_uart_PSEL, bus_to_uart_PENABLE}),\n" in _instance_lines(linked)
 
 
-def test_logical_port_mapped_twice_at_separate_bits(linked):  # SCR 6.20
+def test_logical_port_mapped_twice_at_separate_bits(linked):  # allowed by SCR 6.20
 	paddr = _map(linked, "uart", "PADDR")
 	paddr.logical_range = _range("31", "16")
 	paddr.part_select = ipxact.PartSelect(range=_range("31", "16"))

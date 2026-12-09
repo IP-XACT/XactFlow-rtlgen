@@ -66,27 +66,10 @@ def test_open_port_with_a_bad_name_is_refused(linked):  # D5
 		_instance_lines(linked)
 
 
-def _add_bus_interface(linked, connection_required):
+def test_unused_bus_interface_is_accepted(linked):
 	"""A copy of the UART's bus interface that no interconnection uses."""
 	bus_interfaces = _uart(linked).bus_interfaces
 	bus_interface = copy.deepcopy(bus_interfaces[0])
 	bus_interface.name = "spare_apb"
-	bus_interface.connection_required = connection_required
 	bus_interfaces.append(bus_interface)
-
-
-def test_unused_bus_interface_that_requires_a_connection_is_refused(linked):
-	_add_bus_interface(linked, connection_required=True)
-	message = "bus interface 'spare_apb' of instance 'uart' requires a connection"
-	with pytest.raises(ValueError, match=message):
-		_instance_lines(linked)
-
-
-def test_unused_bus_interface_is_accepted(linked):  # connectionRequired false
-	_add_bus_interface(linked, connection_required=False)
-	_instance_lines(linked)
-
-
-def test_used_bus_interface_that_requires_a_connection_is_accepted(linked):
-	_uart(linked).bus_interfaces[0].connection_required = True
 	_instance_lines(linked)

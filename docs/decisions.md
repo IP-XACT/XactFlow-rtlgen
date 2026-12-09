@@ -71,7 +71,7 @@ arrays and `subPortReference`s.
 
 **D21. Open ports.** An unconnected output or `inout` is written `.<port>()`. An unconnected
 input is refused, as it would float, unless it is tied. A bus interface with
-`connectionRequired` must be connected.
+`connectionRequired` must be connected, which XactFlow checks (D45).
 
 **D22. Tie-offs.** A `tiedValue` puts the constant in the port connection, `.spare_i(1'b0)`, or
 an `assign` for a top output. It is sized to the port. `default` uses the port's own default
@@ -173,6 +173,14 @@ XactFlow implements the rule. They are listed in `scr-checks.md`.
 
 **D42. XactFlow 0.5.1 took over three checks:** ad hoc widths (SCR 6.24), unknown logical ports
 (6.1) and several drivers on a struct net (6.9). rtlgen requires XactFlow 0.5.1 or later.
+
+**D45. XactFlow 0.5.2 took over the rest of the list:** `connectionRequired` (SCR 2.15), port maps
+to missing ports (2.19), bridges to interfaces that are not initiators (3.6), transactional
+logical ports (6.13), logical bits mapped twice (6.20), `default` ties on ports with no default
+value (6.23, 6.25), `match` (6.33), hierarchy loops (1.42), and missing abstraction definitions
+and sub-designs (1.2, 1.5). rtlgen requires XactFlow 0.5.2 or later. It keeps its size check of
+a logical range (SCR 6.18): XactFlow checks that rule with default values only, as Annex B
+marks it, and rtlgen with each instance's values.
 
 ## Tests
 

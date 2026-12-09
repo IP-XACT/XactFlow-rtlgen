@@ -21,7 +21,7 @@ For local development, from a clone:
 pip install -e .
 ```
 
-Requires Python >= 3.9 and XactFlow >= 0.5.1.
+Requires Python >= 3.9 and XactFlow >= 0.5.2.
 
 ## Usage
 

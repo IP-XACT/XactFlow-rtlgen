@@ -48,11 +48,11 @@ def _windows(linked):
 	windows are the initiator interfaces those bridges reference, each with its baseAddress, the
 	base, and the range of the address space its addressSpaceRef names, the size (6.7.5.2, 13.5),
 	worked out with the instance's parameter values (_resolver). Refused, naming the instance and
-	the interface: an opaque bridge (a subspaceMap in a memory map of the component), a bridge to
-	an interface that is not an initiator (SCR 3.6), an initiator with no addressSpaceRef or no
-	baseAddress, an addressSpaceRef that names no address space of the component, addressUnitBits
-	other than 8, and a base or range that cannot be worked out, is not a whole number, or is
-	negative (the base) or 0 (the range)."""
+	the interface: an opaque bridge (a subspaceMap in a memory map of the component), an initiator
+	with no addressSpaceRef or no baseAddress, an addressSpaceRef that names no address space of
+	the component, addressUnitBits other than 8, and a base or range that cannot be worked out, is
+	not a whole number, or is negative (the base) or 0 (the range). XactFlow refuses a bridge to an
+	interface that is not an initiator (SCR 3.6)."""
 	windows = {}
 	for name, instance in linked.instances.items():
 		component = instance.component
@@ -65,19 +65,12 @@ def _windows(linked):
 						f"'{item.initiator_ref}' in a subspaceMap, an opaque bridge: only "
 						"transparent bridges are supported"
 					)
-		interfaces = {b.name: b for b in component.bus_interfaces}
 		bridged = {
 			bridge.initiator_ref
 			for bus_interface in component.bus_interfaces
 			if bus_interface.target is not None
 			for bridge in bus_interface.target.transparent_bridges
 		}
-		for reference in sorted(bridged):
-			if reference not in interfaces or interfaces[reference].initiator is None:
-				raise ValueError(
-					f"{where}: a transparentBridge references '{reference}', which is not an "
-					"initiator interface of the component (SCR 3.6)"
-				)
 		if not bridged:
 			continue
 		resolve = _resolver(instance)

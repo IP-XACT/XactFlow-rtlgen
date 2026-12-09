@@ -187,28 +187,10 @@ def test_default_value_takes_the_instance_parameters(linked):
 	assert "    .rx_i(8'h8),\n" in _instance_lines(linked)
 
 
-def test_default_tie_on_a_port_with_no_default_is_refused(linked):
-	_tie(linked, IRQ, "default", "irq_i")
-	with pytest.raises(ValueError, match=re.escape("but the port has none (SCR 6.25)")):
-		_instance_lines(linked)
-
-
-def test_default_tie_on_a_top_output_is_refused(linked):
-	_tie(linked, TX, "default", "top")
-	with pytest.raises(ValueError, match=re.escape("an output has no default value (SCR 6.23)")):
-		_instance_lines(linked)
-
-
 @pytest.mark.parametrize(
 	"change, message",
 	[
 		(lambda d: d.append(d[0]), "the port has 2 drivers"),
-		(
-			lambda d: d.__setitem__(0, ipxact.Driver(
-				clock_driver=ipxact.ClockDriver(*(ipxact.Expression(value="1") for _ in range(4)))
-			)),
-			"its driver is a clockDriver or singleShotDriver",
-		),
 		(
 			lambda d: setattr(d[0], "range", ipxact.Range(
 				left=ipxact.Expression(value="0"), right=ipxact.Expression(value="0")

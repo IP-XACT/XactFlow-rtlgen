@@ -137,20 +137,6 @@ def test_input_with_a_default_in_an_ad_hoc_connection_is_refused(linked):
 		_bus_nets(linked)
 
 
-# A logical port with match must be mapped by both ends (SCR 6.33).
-
-@pytest.mark.parametrize("unmapped, mapping", [("uart", "bus"), ("bus", "uart")])
-def test_logical_port_with_match_mapped_by_one_end_is_refused(linked, unmapped, mapping):
-	_unmap(linked, unmapped)
-	_abstraction_port(linked).match = True
-	message = (
-		f"of instance '{mapping}', but abstraction definition example.org:bus:apb4_rtl:1.0 sets "
-		"match on it, so both ends must map it (SCR 6.33)"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_bus_nets(linked)
-
-
 # The value rules of ties, with the abstraction definition's parameters.
 
 @pytest.mark.parametrize(
@@ -185,19 +171,6 @@ def test_default_takes_the_abstraction_definitions_parameters(linked):  # E.3.7
 				{"BAUDRATE": ipxact.Expression(value="1")}
 			),
 			"sets parameter values of abstraction definition example.org:bus:apb4_rtl:1.0",
-		),
-		(
-			lambda linked: setattr(_abstraction_port(linked), "wire", None),
-			"abstraction definition example.org:bus:apb4_rtl:1.0 defines 'PSLVERR' as a "
-			"transactional port, not a wire port (SCR 6.13)",
-		),
-		(
-			lambda linked: setattr(
-				_end(linked, "bus").bus_interface.abstraction_types[0],
-				"abstraction_ref",
-				dataclasses.replace(_reference(linked, "bus"), name="missing"),
-			),
-			"its abstraction definition example.org:bus:missing:1.0 is not in the library",
 		),
 	],
 )
