@@ -113,7 +113,7 @@ def _refused(library, message, check=_bus_nets):
 def test_export_wires_the_instance_to_the_top_ports(library, tmp_path):
 	RtlExporter().export(_export_uart(library), tmp_path)
 	text = (tmp_path / "soc_a.sv").read_text()
-	assert "  input wire [31:0] apb_paddr_i,\n" in text and "  output wire apb_pslverr_o" in text
+	assert "  input logic [31:0] apb_paddr_i,\n" in text and "  output logic apb_pslverr_o" in text
 	assert "    .paddr_i(apb_paddr_i),\n" in text and "    .prdata_o(apb_prdata_o),\n" in text
 	assert "bus_to_uart" not in text  # no bus net, no group comment
 	assert "    .m0_paddr_o(),\n" in text and "    .m0_pready_i(1'b0),\n" in text

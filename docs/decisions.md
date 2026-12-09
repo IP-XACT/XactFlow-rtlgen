@@ -101,10 +101,9 @@ ports with several vectors, and `subPortReference`s.
 **D24. A connection may reach a slice of a top port,** `.q(gpio_o[3:0])`. Every bit of a top
 output must be driven or tied.
 
-**D46. A top port is `logic` or `wire` as its component says:** the `typeName` of its
-`wireTypeDef`, or else `logic` when the view's language is SystemVerilog (IEEE 1685-2022 Table
-7). Otherwise `wire`, as before: the example and Triglav give neither. An `inout` stays `wire`, as
-it must be a net. Internal nets stay `wire`.
+**D46. A top port is `logic` or `wire`:** the `typeName` of its `wireTypeDef` when that is
+`logic` or `wire`, and otherwise `logic`, SystemVerilog's default (IEEE 1685-2022 Table 7). An
+`inout` stays `wire`, as it must be a net. Internal nets stay `wire`.
 
 ## Bus interconnections
 

@@ -36,7 +36,7 @@ def test_phantom_top_port_named_like_an_instance_is_accepted(linked):
 @pytest.mark.parametrize("left, right", [("16", "1"), ("0", "15")])
 def test_top_port_range_keeps_its_bounds(linked, left, right):
 	_top_port(linked, "gpio_i").wire.vectors = [_vector(left, right)]
-	assert f"  input wire [{left}:{right}] gpio_i" in _top_port_lines(linked)
+	assert f"  input logic [{left}:{right}] gpio_i" in _top_port_lines(linked)
 
 
 def test_non_wire_top_port_is_refused(linked):
@@ -101,95 +101,48 @@ def test_top_port_with_other_bound_of_the_same_width_is_accepted(linked):
 	assert _ad_hoc_nets(linked)[1]["gpio"]["gpio_i"] == {None: "gpio_i"}
 
 
-# The type of a top wire port: logic or wire, as the component gives it (D46).
+# The type of a top wire port: logic or wire, from its wireTypeDef, logic without one (D46).
 
-def _top_view(linked):
-	"""The one view of the example's top component, 'hierarchical', and its component
-	instantiation, which names no language."""
-	model = linked.component.model
-	return model.views[0], model.component_instantiations[0]
+def _type_defs(port, *type_names):
+	port.wire.wire_type_defs = [ipxact.WireTypeDef(type_name=name) for name in type_names]
 
 
-def _type_def(port, type_name, *views):
-	port.wire.wire_type_defs = [
-		ipxact.WireTypeDef(
-			type_name=type_name, view_refs=[ipxact.TextValue(value=view) for view in views]
-		)
-	]
-
-
-@pytest.mark.parametrize(
-	"language, wire_type",
-	[
-		("SystemVerilog", "logic"),
-		("systemverilog", "logic"),
-		("verilog", "wire"),
-		("vhdl", "wire"),  # its default, std_logic, is not a SystemVerilog type
-		(None, "wire"),  # no default without a language: the example, Triglav
-	],
-)
-def test_top_port_type_defaults_to_the_language(linked, language, wire_type):
-	_top_view(linked)[1].language = language
+def test_top_port_without_wire_type_def_is_logic(linked):  # the example gives none
 	lines = _top_port_lines(linked)
-	assert lines[0] == f"  input {wire_type} clk_i"
-	assert f"  output {wire_type} [15:0] gpio_o" in lines
-	assert all(f" {wire_type} " in line for line in lines)
+	assert lines[0] == "  input logic clk_i"
+	assert all(" logic " in line for line in lines)
 
 
 @pytest.mark.parametrize(
-	"language, type_name, wire_type",
+	"type_name, wire_type",
 	[
-		(None, "logic", "logic"),
-		("systemverilog", "wire", "wire"),
-		("systemverilog", " logic ", "logic"),
-		("systemverilog", "pkg::state_e", "logic"),  # a typedef: the language's default
-		(None, "pkg::state_e", "wire"),
-		("systemverilog", None, "logic"),  # a wireTypeDef with no typeName
+		("logic", "logic"),
+		("wire", "wire"),
+		(" wire ", "wire"),
+		("pkg::state_e", "logic"),  # a typedef: not written yet
+		(None, "logic"),  # a wireTypeDef with no typeName
 	],
 )
-def test_top_port_type_from_its_wire_type_def(linked, language, type_name, wire_type):
-	_top_view(linked)[1].language = language
-	_type_def(_top_port(linked, "gpio_o"), type_name)
+def test_top_port_type_from_its_wire_type_def(linked, type_name, wire_type):
+	_type_defs(_top_port(linked, "gpio_o"), type_name)
 	assert f"  output {wire_type} [15:0] gpio_o" in _top_port_lines(linked)
 
 
-def test_top_port_type_from_the_wire_type_def_of_its_view(linked):
-	port = _top_port(linked, "gpio_o")
-	port.wire.wire_type_defs = [
-		ipxact.WireTypeDef(type_name="wire", view_refs=[ipxact.TextValue(value="sim")]),
-		ipxact.WireTypeDef(type_name="logic", view_refs=[ipxact.TextValue(value="hierarchical")]),
+def test_top_port_type_from_its_first_wire_type_def(linked):
+	_type_defs(_top_port(linked, "gpio_o"), "wire", "logic")
+	assert "  output wire [15:0] gpio_o" in _top_port_lines(linked)
+
+
+def test_wire_type_def_view_refs_are_not_checked(linked):
+	_top_port(linked, "gpio_o").wire.wire_type_defs = [
+		ipxact.WireTypeDef(type_name="wire", view_refs=[ipxact.TextValue(value="other")])
 	]
-	assert "  output logic [15:0] gpio_o" in _top_port_lines(linked)
+	assert "  output wire [15:0] gpio_o" in _top_port_lines(linked)
 
 
-def test_inout_top_port_stays_a_wire(linked):  # an inout must be a net
+@pytest.mark.parametrize("type_names", [(), ("logic",)])
+def test_inout_top_port_is_a_wire(linked, type_names):  # an inout must be a net
 	port = _top_port(linked, "gpio_o")
 	port.wire.direction = ipxact.Direction.INOUT
-	_type_def(port, "logic")
+	_type_defs(port, *type_names)
 	assert "  inout wire [15:0] gpio_o" in _top_port_lines(linked)
-
-
-def test_top_port_not_in_the_view_is_refused(linked):  # IEEE 1685-2022 C.29
-	_type_def(_top_port(linked, "gpio_o"), "logic", "sim")
-	message = "for other views only, so it is not in view 'hierarchical'"
-	with pytest.raises(ValueError, match=message):
-		_top_port_lines(linked)
-
-
-def test_views_giving_a_top_port_different_types_are_refused(linked):
-	view, instantiation = _top_view(linked)
-	instantiation.language = "systemverilog"
-	model = linked.component.model
-	model.component_instantiations.append(
-		ipxact.ComponentInstantiation(name="verilog_rtl", module_name="soc_a", language="verilog")
-	)
-	model.views.append(
-		ipxact.View(
-			name="verilog",
-			component_instantiation_ref="verilog_rtl",
-			design_instantiation_ref=view.design_instantiation_ref,
-		)
-	)
-	message = "different types: view 'hierarchical' gives 'logic', view 'verilog' gives 'wire'"
-	with pytest.raises(ValueError, match=message):
-		_top_port_lines(linked)

@@ -119,7 +119,8 @@ def test_export_writes_the_slices(library, tmp_path):
 	expected = (
 		EXPECTED_SOC_A
 		.replace(
-			"  output wire jtag_tdo_o\n", "  output wire jtag_tdo_o,\n  output wire [1:0] hash_o\n"
+			"  output logic jtag_tdo_o\n",
+			"  output logic jtag_tdo_o,\n  output logic [1:0] hash_o\n",
 		)
 		.replace(f"  wire {IRQ};\n  wire {DEBUG};\n", "")  # their nets are slices of hash_o
 		.replace(f"({IRQ})", "(hash_o[1])")
