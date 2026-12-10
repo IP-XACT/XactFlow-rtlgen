@@ -117,7 +117,9 @@ output must be driven or tied.
 comment.
 
 **D19. Checks on bus nets.** Each bit has one driver: two inputs or two outputs on the same
-bits are refused. Bus net names must not clash with other names.
+bits are refused. Bus net names must not clash with other names. XactFlow checks the directions
+too (SCR 6.5, 6.6, 6.9), but not with logical ranges or without a direction in the abstraction
+definition, so rtlgen keeps its checks, as for D16.
 
 **D20. Buses rtlgen cannot wire yet are refused:** monitor interconnections, more than two
 ends, modes other than an initiator with a target (or same modes with the top, D30), several
