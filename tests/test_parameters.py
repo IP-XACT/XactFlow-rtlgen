@@ -82,13 +82,16 @@ def test_value_that_cannot_be_worked_out_is_refused(linked, text):
 	assert isinstance(caught.value.__cause__, xactflow.ExpressionError)
 
 
-# A worked-out value wider than 32 bits is sized hex at its own length, as a plain decimal is a
-# 32-bit number in SystemVerilog (IEEE 1800-2017 5.7.1).
+# A worked-out value of 2**31 or more is sized hex at its own length, as a plain decimal is a
+# signed 32-bit number in SystemVerilog (IEEE 1800-2017 5.7.1): from 2**31 it turns negative (D37,
+# D47).
 
 @pytest.mark.parametrize(
 	"value, written",
 	[
-		("BAUDRATE * 447392", "4294963200"),  # 32 bits: plain decimal, as before
+		("BAUDRATE * 223696", "2147481600"),  # 31 bits: plain decimal
+		("BAUDRATE * 223697", "32'h80001d80"),  # 32 bits: a decimal would be negative (D47)
+		("BAUDRATE * 447392", "32'hfffff000"),
 		("BAUDRATE * 447393", "33'h100001580"),  # 33 bits
 		("{BAUDRATE, 32'd0}", "46'h258000000000"),  # a concatenation, as a decoder's table is
 	],
@@ -100,8 +103,25 @@ def test_wide_value_is_sized_hex(linked, value, written):
 	assert f"    .BAUDRATE({written})\n" in _instance_lines(linked)
 
 
-def test_negative_wide_value_is_refused(linked):
-	_baudrate(linked).value = _expression("-BAUDRATE * 447393")
-	message = "module parameter 'BAUDRATE' works out to -4294972800: a negative value wider than 32"
+@pytest.mark.parametrize(
+	"value, written",
+	[("-BAUDRATE * 223696", "-2147481600"), ("BAUDRATE - 9600 - 2147483647", "-2147483647")],
+)
+def test_negative_value_is_plain_decimal(linked, value, written):
+	_baudrate(linked).value = _expression(value)
+	assert f"    .BAUDRATE({written})\n" in _instance_lines(linked)
+
+
+@pytest.mark.parametrize(
+	"value, number",
+	[
+		("BAUDRATE - 9600 - 2147483648", "-2147483648"),
+		("-BAUDRATE * 223697", "-2147491200"),
+		("-BAUDRATE * 447393", "-4294972800"),
+	],
+)
+def test_negative_wide_value_is_refused(linked, value, number):
+	_baudrate(linked).value = _expression(value)
+	message = f"module parameter 'BAUDRATE' works out to {number}: a negative value below -2147483647"
 	with pytest.raises(ValueError, match=message):
 		_instance_lines(linked)

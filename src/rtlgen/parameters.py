@@ -1,4 +1,4 @@
-"""An instance's module parameters and how their values are written (D6, D7, D31, D37)."""
+"""An instance's module parameters and how their values are written (D6, D7, D31, D37, D47)."""
 
 import xactflow
 
@@ -60,14 +60,15 @@ def _module_parameter_value(parameter, resolve, instance):
 
 def _evaluated_text(value, parameter, instance):
 	"""A module parameter's worked-out value as written: plain decimal (D7), or, for a whole number
-	wider than 32 bits, sized hex at its own bit length, as a plain decimal is a 32-bit number in
-	SystemVerilog (IEEE 1800-2017 5.7.1). A negative number that wide is refused."""
-	if not isinstance(value, int) or value.bit_length() <= 32:
+	of 2**31 or more, sized hex at its own bit length (D37, D47). A plain decimal is a signed 32-bit
+	number in SystemVerilog (IEEE 1800-2017 5.7.1): from 2**31 it would turn negative and
+	sign-extend into a wider parameter. A negative number below -(2**31 - 1) is refused."""
+	if not isinstance(value, int) or value.bit_length() <= 31:
 		return str(value)
 	if value < 0:
 		raise ValueError(
 			f"instance '{instance.instance_name}': module parameter '{parameter.name}' works out "
-			f"to {value}: a negative value wider than 32 bits is not supported yet"
+			f"to {value}: a negative value below -2147483647 is not supported yet"
 		)
 	return f"{value.bit_length()}'h{value:x}"
 

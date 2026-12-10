@@ -47,6 +47,10 @@ decimal (`19200`). A value the evaluator cannot work out is refused.
 **D37. A value wider than 32 bits is written as sized hex** (`390'h2c0001…`), since a plain
 decimal is 32 bits in SystemVerilog.
 
+**D47. So is a value from 2\*\*31 to 2\*\*32 - 1** (`32'h80001d80`): a plain decimal is signed, so
+it would turn negative and sign-extend into a wider parameter. A negative value below
+-2147483647 is refused.
+
 **D31. A package name is passed on.** A value that is exactly `pkg::NAME` is written as it
 stands. It is not an IP-XACT expression (SCR 5.1), but some values can only be named.
 
