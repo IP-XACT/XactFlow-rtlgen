@@ -184,7 +184,7 @@ component gives its module parameter as an expression of the same base and size 
 **D34. Errors in the library stop the export,** as XactFlow's command line does.
 
 **D35. Checks that an SCR covers belong to XactFlow.** rtlgen keeps such a check only until
-XactFlow implements the rule.
+XactFlow implements the rule for the same documents, parameter values and bits.
 
 **D42. XactFlow 0.5.1 took over three checks:** ad hoc widths (SCR 6.24), unknown logical ports
 (6.1) and several drivers on a struct net (6.9). rtlgen requires XactFlow 0.5.1 or later.
