@@ -24,7 +24,7 @@ _NOT_A_PARAMETER = re.compile(
 )
 
 # A name from a SystemVerilog package, 'pkg::NAME' (IEEE 1800 26.3): not an IP-XACT expression (SCR
-# 5.1), but written as it stands as a module parameter's whole value.
+# 5.1), so refused, with a note saying why (_package_note, D48).
 _PACKAGE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*::[A-Za-z_][A-Za-z0-9_$]*")
 
 # A structured port's typeName that rtlgen writes as it stands: a type, '[pkg::]name', then its
@@ -325,8 +325,8 @@ def _package_note(text, resolve):
 	if name is None:
 		return ""
 	return (
-		f" ('{name}' is a name from a SystemVerilog package: rtlgen writes one only as the whole "
-		"value of a module parameter)"
+		f" ('{name}' is a name from a SystemVerilog package, which an IP-XACT value cannot hold: "
+		"SCR 5.1)"
 	)
 
 

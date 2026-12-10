@@ -1,6 +1,7 @@
-"""A module parameter whose value comes to a name from a SystemVerilog package, 'pkg::NAME', is
-written as it stands. Each case changes the UART's BAUDRATE: its module parameter's value is
-'BAUDRATE', the component parameter it names, which the design overrides to 9600."""
+"""A name from a SystemVerilog package, 'pkg::NAME', is not an IP-XACT value (SCR 5.1): it is
+refused wherever a value is worked out, with a note saying why (D48, which retired D31). Each
+module-parameter case changes the UART's BAUDRATE: its module parameter's value is 'BAUDRATE', the
+component parameter it names, which the design overrides to 9600."""
 import copy
 import re
 
@@ -11,7 +12,7 @@ from rtlgen import _ad_hoc_nets, _instance_lines
 
 IRQ = "uart_irq_o_to_cpu_irq_i"
 RX = "uart_rx_i_to_uart_rx_i"
-NOTE = "is a name from a SystemVerilog package: rtlgen writes one only as the whole value of a "
+NOTE = "is a name from a SystemVerilog package, which an IP-XACT value cannot hold: SCR 5.1"
 
 
 def _module_parameter(linked):
@@ -52,36 +53,43 @@ def _set_range(linked, instance, port_name, left, right):
 	]
 
 
-# A bare 'pkg::NAME', reached through plain references, is written as it stands.
+# A package name is refused as a module parameter's value, however it is reached (D48).
 
-@pytest.mark.parametrize(
-	"value, written",
-	[
-		("uart_pkg::BAUD", "uart_pkg::BAUD"),
-		("  uart_pkg::BAUD  ", "uart_pkg::BAUD"),
-		("_pkg$1::BAUD_$2", "_pkg$1::BAUD_$2"),
-	],
-)
-def test_package_name_in_the_override_is_written(linked, value, written):
+def _refused_with_note(linked, name="uart_pkg::BAUD"):
+	message = (
+		re.escape("instance 'uart': module parameter 'BAUDRATE' ('BAUDRATE') cannot be worked out: ")
+		+ f".* \\('{re.escape(name)}' {re.escape(NOTE)}\\)"
+	)
+	with pytest.raises(ValueError, match=message):
+		_instance_lines(linked)
+
+
+@pytest.mark.parametrize("value", ["uart_pkg::BAUD", "  uart_pkg::BAUD  "])
+def test_package_name_in_the_override_is_refused(linked, value):
 	_override(linked, value)
-	assert f"    .BAUDRATE({written})\n" in _instance_lines(linked)
+	_refused_with_note(linked)
 
 
-def test_package_name_as_the_module_parameters_own_value_is_written(linked):
+def test_package_name_as_the_module_parameters_own_value_is_refused(linked):
 	_module_parameter(linked).value.value = "uart_pkg::BAUD"
-	assert "    .BAUDRATE(uart_pkg::BAUD)\n" in _instance_lines(linked)
+	message = (
+		re.escape("instance 'uart': module parameter 'BAUDRATE' ('uart_pkg::BAUD') cannot be worked out: ")
+		+ f".* \\('uart_pkg::BAUD' {re.escape(NOTE)}\\)"
+	)
+	with pytest.raises(ValueError, match=message):
+		_instance_lines(linked)
 
 
-def test_package_name_as_the_parameters_default_is_written(linked):
+def test_package_name_as_the_parameters_default_is_refused(linked):
 	del linked.instances["uart"].source.component_ref.config_element_values["BAUDRATE"]
 	_parameter(linked).value.value = "uart_pkg::BAUD"
-	assert "    .BAUDRATE(uart_pkg::BAUD)\n" in _instance_lines(linked)
+	_refused_with_note(linked)
 
 
-def test_package_name_through_two_references_is_written(linked):
+def test_package_name_through_two_references_is_refused(linked):
 	_add_parameter(linked, "BAUD_SRC", "uart_pkg::BAUD")
 	_override(linked, "BAUD_SRC")
-	assert "    .BAUDRATE(uart_pkg::BAUD)\n" in _instance_lines(linked)
+	_refused_with_note(linked)
 
 
 def test_value_that_comes_to_a_number_is_still_worked_out(linked):  # D7
@@ -106,7 +114,7 @@ def test_package_name_inside_an_expression_is_refused(linked, value, name):
 	_override(linked, value)
 	message = (
 		re.escape("instance 'uart': module parameter 'BAUDRATE' ('BAUDRATE') cannot be worked out: ")
-		+ f".* \\('{re.escape(name)}' {NOTE}"
+		+ f".* \\('{re.escape(name)}' {re.escape(NOTE)}"
 	)
 	with pytest.raises(ValueError, match=message):
 		_instance_lines(linked)
@@ -129,55 +137,14 @@ def test_references_that_loop_are_refused(linked, loop):
 		_instance_lines(linked)
 
 
-# A limit can't be checked against a package name, and other places stay refused.
-
-@pytest.mark.parametrize("limit", ["minimum", "maximum", "value.minimum", "value.maximum"])
-@pytest.mark.parametrize(
-	"owner, what",
-	[
-		("module", "module parameter 'BAUDRATE'"),
-		("BAUDRATE", "parameter 'BAUDRATE'"),
-		("BAUD_SRC", "parameter 'BAUD_SRC'"),
-	],
-)
-def test_limit_on_the_way_to_a_package_name_is_refused(linked, owner, what, limit):
-	source = _add_parameter(linked, "BAUD_SRC", "uart_pkg::BAUD")
-	_override(linked, "BAUD_SRC")
-	limited = {
-		"module": _module_parameter(linked), "BAUDRATE": _parameter(linked), "BAUD_SRC": source
-	}[owner]
-	if limit.startswith("value."):
-		limited = limited.value
-	setattr(limited, limit.removeprefix("value."), "1")
-	message = (
-		"instance 'uart': module parameter 'BAUDRATE' comes to 'uart_pkg::BAUD', a name from a "
-		f"SystemVerilog package, but {what} has a minimum or maximum, which can't be checked"
-	)
-	with pytest.raises(ValueError, match=re.escape(message)):
-		_instance_lines(linked)
-
-
-def test_first_limit_on_the_way_is_named(linked):
-	_add_parameter(linked, "BAUD_SRC", "uart_pkg::BAUD").maximum = "1"
-	_module_parameter(linked).minimum = "1"
-	_override(linked, "BAUD_SRC")
-	with pytest.raises(ValueError, match="but module parameter 'BAUDRATE' has a minimum"):
-		_instance_lines(linked)
-
-
-def test_limit_off_the_way_is_no_matter(linked):
-	_add_parameter(linked, "BAUD_SRC", "uart_pkg::BAUD")
-	_add_parameter(linked, "OTHER", "uart_pkg::OTHER").minimum = "1"
-	_override(linked, "BAUD_SRC")
-	assert "    .BAUDRATE(uart_pkg::BAUD)\n" in _instance_lines(linked)
-
+# Other places a value is worked out.
 
 def test_package_name_in_a_port_range_is_refused(linked):
 	_override(linked, "uart_pkg::BAUD")
 	_set_range(linked, "uart", "rx_i", "BAUDRATE/1200-1", "0")
 	message = (
 		f"instance 'uart': the range of port 'rx_i' cannot be worked out: .* "
-		f"\\('uart_pkg::BAUD' {NOTE}"
+		f"\\('uart_pkg::BAUD' {re.escape(NOTE)}"
 	)
 	with pytest.raises(ValueError, match=message):
 		_instance_lines(linked)
@@ -190,7 +157,7 @@ def test_package_name_in_a_tie_is_refused(linked):
 		r for r in linked.ad_hoc_connections[IRQ] if r.port.name == "irq_i"
 	]
 	linked.ad_hoc_external_ports[IRQ] = []
-	message = f"to soc_pkg::IRQ_OFF, which cannot be worked out: .* \\('soc_pkg::IRQ_OFF' {NOTE}"
+	message = f"to soc_pkg::IRQ_OFF, which cannot be worked out: .* \\('soc_pkg::IRQ_OFF' {re.escape(NOTE)}"
 	with pytest.raises(ValueError, match=message):
 		_instance_lines(linked)
 
@@ -206,7 +173,7 @@ def test_package_name_in_a_part_select_is_refused(linked):
 	)
 	message = (
 		"the left bound of its range, soc_pkg::HIGH, cannot be worked out: .* "
-		f"\\('soc_pkg::HIGH' {NOTE}"
+		f"\\('soc_pkg::HIGH' {re.escape(NOTE)}"
 	)
 	with pytest.raises(ValueError, match=message):
 		_ad_hoc_nets(linked)

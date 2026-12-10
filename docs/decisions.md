@@ -51,8 +51,8 @@ decimal is 32 bits in SystemVerilog.
 it would turn negative and sign-extend into a wider parameter. A negative value below
 -2147483647 is refused.
 
-**D31. A package name is passed on.** A value that is exactly `pkg::NAME` is written as it
-stands. It is not an IP-XACT expression (SCR 5.1), but some values can only be named.
+**D48. A package name is refused.** A value that comes to `pkg::NAME` cannot be worked out, and
+is not an IP-XACT expression (SCR 5.1). It replaces D31, which wrote such a value as it stands.
 
 **D8. Generated modules have no parameters.** Parameters on the design, module parameters on
 the containing component's instantiation, and values passed to a hierarchical instance are
@@ -195,4 +195,5 @@ marks it, and rtlgen with each instance's values.
 **D3. The tests read the XactFlow author's example** from the clone that `RTLGEN_EXAMPLE` names,
 and skip without it. None of its files are copied here, as it has no licence.
 
-D11 (top-port connections left out until step 5) was replaced by D15.
+D11 (top-port connections left out until step 5) was replaced by D15, and D31 (package names
+passed on) by D48.
