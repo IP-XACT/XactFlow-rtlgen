@@ -123,7 +123,9 @@ definition, so rtlgen keeps its checks, as for D16.
 
 **D20. Buses rtlgen cannot wire yet are refused:** monitor interconnections, more than two
 ends, modes other than an initiator with a target (or same modes with the top, D30), several
-`abstractionType`s, `logicalTieOff`, `invert` and `subPortReference`s.
+`abstractionType`s, `logicalTieOff`, `invert` and `subPortReference`s. Croc (`logicalTieOff`)
+and Didactic (broadcast, mirrored and system modes, `logicalTieOff`) use some of these; Triglav
+uses none.
 
 **D25. A logical port only one end maps** makes no net. An input takes the logical port's
 default value from the abstraction definition (7.5.5 Rule A), and an output is left open. An
