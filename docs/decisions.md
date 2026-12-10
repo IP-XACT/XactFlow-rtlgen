@@ -97,7 +97,8 @@ that share a top port are one net. A net that joins two top ports is refused.
 
 **D16. Checks at top ports.** A top output must be driven, and an instance output must not
 drive a top input. An unused top input is allowed. Top ports, nets and instances must not share
-a name.
+a name. XactFlow checks the directions on whole ports (SCR 6.9, 6.5) but not on part selects,
+so rtlgen keeps its checks, as it does for SCR 6.18 (D45).
 
 **D17. Top ports rtlgen cannot declare yet are refused:** transactional ports, port arrays,
 ports with several vectors, and `subPortReference`s.
