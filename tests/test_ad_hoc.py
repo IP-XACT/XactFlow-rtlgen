@@ -74,11 +74,16 @@ def test_wide_net_is_declared_with_its_range(library, linked, tmp_path):
 	assert "  wire [7:0] uart_irq_o_to_cpu_irq_i;\n" in (tmp_path / "soc_a.sv").read_text()
 
 
-@pytest.mark.parametrize("direction", [ipxact.Direction.OUT, ipxact.Direction.INOUT])
-def test_several_drivers_and_inouts_are_accepted(linked, direction):
-	_port(linked, "cpu", "irq_i").wire.direction = direction
+def test_inouts_are_accepted(linked):
+	_port(linked, "cpu", "irq_i").wire.direction = ipxact.Direction.INOUT
 	nets, _ = _ad_hoc_nets(linked)
 	assert ("uart_irq_o_to_cpu_irq_i", 1) in nets
+	assert "SCR 6.9" not in xactflow_errors(linked)
+
+
+def test_several_drivers_are_xactflows(linked):  # SCR 6.9, since XactFlow 0.5.0 (D9)
+	_port(linked, "cpu", "irq_i").wire.direction = ipxact.Direction.OUT
+	assert "SCR 6.9" in xactflow_errors(linked)
 
 
 def test_phantom_port_is_refused(linked):

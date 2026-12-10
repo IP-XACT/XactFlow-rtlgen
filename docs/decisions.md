@@ -61,8 +61,8 @@ refused.
 ## Ad hoc connections
 
 **D9. One wire per ad hoc connection, named after it.** Connections that share a port are one
-net, named after the first. Every net is a `wire`, so any mix of directions is allowed.
-Connection names must be unique.
+net, named after the first. Every net is a `wire`, so inouts can share it. Two outputs on one net
+are XactFlow's to refuse (SCR 6.9). Connection names must be unique.
 
 **D10. An instance's ports are listed in its component's port order.**
 
