@@ -172,8 +172,8 @@ driver's type. Dimensions may be in the `typeName` or in `vectors`, not both.
 **D38. Windows come from transparent bridges.** A decoder is an instance whose component has
 `transparentBridge`s. A window's base is the initiator's `baseAddress`, its size the `range` of
 its address space. archidesc's `addressMapping` extension is not read. Opaque bridges
-(`subspaceMap`), segments and `addressUnitBits` other than 8 are refused: Didactic uses them,
-Triglav does not.
+(`subspaceMap`) and `addressUnitBits` other than 8 are refused, and `segment`s are not read:
+Didactic uses all three, Triglav none.
 
 **D39. A decoder's table is its component's own expression.** rtlgen writes no table: the
 component gives its module parameter as an expression of the same base and size parameters.
