@@ -145,7 +145,9 @@ connect nothing.
 `.s_paddr_i(s_apb_paddr_i)`. Both sides have the same mode (SCR 2.6).
 
 **D33. An output on several nets** stays on the first and drives the others with `assign`s:
-`assign hash_o[4] = obi_device4_ERR;`.
+`assign hash_o[4] = obi_device4_ERR;`. A second driver on a tapped ad hoc net is refused;
+XactFlow (SCR 6.9) catches it only when the tap takes the whole port, so rtlgen keeps the check,
+as for D16.
 
 ## Hierarchy
 
