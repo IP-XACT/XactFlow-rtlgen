@@ -111,6 +111,9 @@ def test_hand_written_file_of_any_module_keeps_every_file_unwritten(example, tmp
 
 def test_parameter_values_on_a_hierarchical_instance_are_refused(example, tmp_path):
 	library = _chip(example)
+	_soc(library).parameters.append(
+		ipxact.Parameter(name="x", value=ipxact.Expression(value="0"), parameter_id="x")
+	)  # a parameter it has, or XactFlow refuses the value first (SCR 5.3)
 	instance = library.get_design(CHIP_DESIGN).component_instances[0]
 	instance.component_ref.config_element_values["x"] = ipxact.Expression(value="1")
 	_refused(library, tmp_path, "instance 'soc' sets parameter values of its hierarchical")

@@ -42,13 +42,6 @@ def test_duplicate_module_parameter(linked):
 		_instance_lines(linked)
 
 
-def test_override_of_no_component_parameter_is_refused(linked):
-	overrides = linked.instances["uart"].source.component_ref.config_element_values
-	overrides["BAUDRATEX"] = copy.copy(overrides["BAUDRATE"])
-	with pytest.raises(ValueError, match="overrides 'BAUDRATEX', which is not a parameter"):
-		_instance_lines(linked)
-
-
 def _add_uart_view(linked, baudrate):
 	"""A second view of the UART, through an instantiation of its own giving BAUDRATE."""
 	model = linked.instances["uart"].component.model

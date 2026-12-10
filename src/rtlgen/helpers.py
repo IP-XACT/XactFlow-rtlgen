@@ -295,15 +295,10 @@ def _port_range(port, resolve, owner):
 
 def _resolver(instance):
 	"""The resolver for an instance's values: its component's parameters, with the design's
-	overrides in place (D6)."""
+	overrides in place (D6). An override that names no parameter of the component is XactFlow's
+	to refuse (SCR 5.3); one of a parameter deeper in the component (a bus interface's, say)
+	changes nothing rtlgen writes, as its values see only the component's own parameters."""
 	overrides = instance.source.component_ref.config_element_values
-	parameter_ids = {p.parameter_id for p in instance.component.parameters}
-	for reference_id in overrides:
-		if reference_id not in parameter_ids:
-			raise ValueError(
-				f"instance '{instance.instance_name}' overrides '{reference_id}', which is not "
-				f"a parameter of component {instance.component.vlnv}"
-			)
 	# The component's parameters, each with the design's override for this instance in place
 	# of its value. The override replaces only the text: the limits stay the parameter's.
 	parameters = [

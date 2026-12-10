@@ -38,7 +38,7 @@ plugins. It was `rtl` up to 0.2.0.
 
 **D6. Every module parameter is written,** overridden or not, in the instantiation's order: the
 component's value may differ from the RTL's default. An override must name a parameter of the
-component. Only `usageType="typed"` parameters are accepted.
+component, which XactFlow checks (D49). Only `usageType="typed"` parameters are accepted.
 
 **D7. A value is written as it stands, or worked out.** A value with no parameter in it is
 copied (`8'hA5`). One that uses a parameter is worked out by XactFlow's evaluator and written in
@@ -198,6 +198,11 @@ value (6.23, 6.25), `match` (6.33), hierarchy loops (1.42), and missing abstract
 and sub-designs (1.2, 1.5). rtlgen requires XactFlow 0.5.2 or later. It keeps its size check of
 a logical range (SCR 6.18): XactFlow checks that rule with default values only, as Annex B
 marks it, and rtlgen with each instance's values.
+
+**D49. XactFlow 0.5.3 took over the check of override names** (SCR 5.3): an instance's
+override must name a parameter of its component. rtlgen requires XactFlow 0.5.3 or later. An
+override of a parameter inside the component, such as a bus interface's, is now accepted: it
+changes nothing rtlgen writes.
 
 ## Tests
 
