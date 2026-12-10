@@ -56,7 +56,7 @@ is not an IP-XACT expression (SCR 5.1). It replaces D31, which wrote such a valu
 
 **D8. Generated modules have no parameters.** Parameters on the design, module parameters on
 the containing component's instantiation, and values passed to a hierarchical instance are
-refused.
+refused. This refuses Croc and half of Didactic, whose tops have parameters; Triglav has none.
 
 ## Ad hoc connections
 
