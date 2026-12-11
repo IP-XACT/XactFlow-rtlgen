@@ -91,7 +91,7 @@ as `3'h9`, to `1` before rtlgen sees it.
 ## Development
 
 ```bash
-pip install -e . pytest pyslang xactflow-archidesc==0.4.3
+pip install -e ".[dev]"
 git clone https://github.com/mtravaillard/example_XactFlow.git ../example_XactFlow
 export RTLGEN_EXAMPLE=$(realpath ../example_XactFlow)
 
@@ -103,6 +103,9 @@ cd -
 
 pytest -q
 ```
+
+To work on XactFlow or ipxact-compiler at the same time, install from `requirements-dev.txt`
+instead, which takes them from clones next to this one: `pip install -r requirements-dev.txt -e .`
 
 The tests read the XactFlow author's example design, `soc_a`, and skip without it, or fail in CI
 (where `CI` is set). Most change one detail of it and check the RTL rtlgen writes, or the message

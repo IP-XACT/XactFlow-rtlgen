@@ -1,3 +1,5 @@
+__version__ = "0.5.0"
+
 from pathlib import Path
 
 import ipxact
@@ -16,6 +18,8 @@ from .components import (
 	_top_port_lines,
 )
 from .address import _package_text, _windows
+
+__all__ = ["RtlExporter", "__version__"]
 
 
 class RtlExporter(xactflow.Exporter):
