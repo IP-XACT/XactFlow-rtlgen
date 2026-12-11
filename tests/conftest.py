@@ -243,16 +243,23 @@ class Example:
 	design_file: Path  # the design given to the exporter
 
 
+def _missing(reason):
+	"""Skips the test, or fails it in CI, which always generates the example (D3)."""
+	if os.environ.get("CI"):
+		pytest.fail(reason, pytrace=False)
+	pytest.skip(reason)
+
+
 @pytest.fixture
 def example():
-	"""The example's input files. Skips when they are missing (see README.md, Development)."""
+	"""The example's input files. Skips when they are missing, fails in CI (see README.md, Development)."""
 	if EXAMPLE is None:
-		pytest.skip("RTLGEN_EXAMPLE is not set: point it at a clone of the example (README.md, Development)")
+		_missing("RTLGEN_EXAMPLE is not set: point it at a clone of the example (README.md, Development)")
 	if not (EXAMPLE / "xml_to_design").is_dir():
-		pytest.skip(f"the example is not at {EXAMPLE} (RTLGEN_EXAMPLE)")
+		_missing(f"the example is not at {EXAMPLE} (RTLGEN_EXAMPLE)")
 	design_file = GENERATED / "example.org_design_soc_a.design_1.0.xml"
 	if not design_file.is_file():
-		pytest.skip(f"{design_file} is missing: generate it as README.md (Development) says")
+		_missing(f"{design_file} is missing: generate it as README.md (Development) says")
 	return Example(
 		libs=[EXAMPLE / "xml_to_design", EXAMPLE / "bus_definitions", GENERATED],
 		generated=GENERATED,

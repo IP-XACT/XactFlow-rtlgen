@@ -91,23 +91,23 @@ as `3'h9`, to `1` before rtlgen sees it.
 ## Development
 
 ```bash
-pip install -e . pytest xactflow-archidesc==0.4.0
+pip install -e . pytest xactflow-archidesc==0.4.3
 git clone https://github.com/mtravaillard/example_XactFlow.git ../example_XactFlow
 export RTLGEN_EXAMPLE=$(realpath ../example_XactFlow)
 
 # The example design, into build/soc_a. Rerun when the example changes.
 OUT=$PWD/build/soc_a
 cd "$RTLGEN_EXAMPLE/xml_to_design"
-xactflow archidesc design.py --output "$OUT"
+xactflow archidesc design.py --lib . --lib ../bus_definitions --output "$OUT"
 cd -
 
 pytest -q
 ```
 
-The tests read the XactFlow author's example design, `soc_a`, and skip without it. Most change one
-detail of it and check the RTL rtlgen writes, or the message it refuses with. The example has no
-license file, so nothing from it, or generated from it, is committed: it goes into `build/`, which
-git ignores.
+The tests read the XactFlow author's example design, `soc_a`, and skip without it, or fail in CI
+(where `CI` is set). Most change one detail of it and check the RTL rtlgen writes, or the message
+it refuses with. The example has no license file, so nothing from it, or generated from it, is
+committed: it goes into `build/`, which git ignores.
 
 ## License
 

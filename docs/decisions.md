@@ -207,7 +207,8 @@ changes nothing rtlgen writes.
 ## Tests
 
 **D3. The tests read the XactFlow author's example** from the clone that `RTLGEN_EXAMPLE` names,
-and skip without it. None of its files are copied here, as it has no licence.
+and skip without it (fail in CI, which always generates it). None of its files are copied here,
+as it has no licence.
 
 D11 (top-port connections left out until step 5) was replaced by D15, and D31 (package names
 passed on) by D48.

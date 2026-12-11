@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install rtlgen and what the tests use
-        run: pip install -e . pytest xactflow-archidesc==0.4.0
+        run: pip install -e . pytest xactflow-archidesc==0.4.3
       - name: Generate the example the tests read (D3, README.md Development)
         run: |
           git clone https://github.com/mtravaillard/example_XactFlow.git ../example_XactFlow
@@ -31,7 +31,7 @@ jobs:
           echo "RTLGEN_EXAMPLE=$(realpath ../example_XactFlow)" >> "$GITHUB_ENV"
           OUT=$PWD/build/soc_a
           cd ../example_XactFlow/xml_to_design
-          xactflow archidesc design.py --output "$OUT"
+          xactflow archidesc design.py --lib . --lib ../bus_definitions --output "$OUT"
       - name: Test
         run: pytest -q
 
