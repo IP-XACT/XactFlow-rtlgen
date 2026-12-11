@@ -14,7 +14,7 @@ authors = [
 ]
 requires-python = ">=3.9"
 dependencies = [
-	"xactflow>=0.5.3,<0.6",
+	"xactflow>=0.5.3",
 	"ipxact-compiler>=0.2.0",
 ]
 keywords = [
