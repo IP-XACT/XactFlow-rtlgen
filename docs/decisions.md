@@ -210,5 +210,8 @@ changes nothing rtlgen writes.
 and skip without it (fail in CI, which always generates it). None of its files are copied here,
 as it has no licence.
 
+**D50. Every file rtlgen writes in a test must parse** as SystemVerilog, checked by pyslang. Only
+the syntax is checked, not that the modules and ports it names exist.
+
 D11 (top-port connections left out until step 5) was replaced by D15, and D31 (package names
 passed on) by D48.

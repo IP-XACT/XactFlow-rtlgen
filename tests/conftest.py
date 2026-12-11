@@ -4,9 +4,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import ipxact
+import pyslang
 import pytest
 import xactflow
+from pyslang.syntax import SyntaxTree
 from xactflow import Library
+
+import rtlgen
 
 ROOT = Path(__file__).resolve().parents[1]
 # The example's clone, named only by RTLGEN_EXAMPLE (D3); None when it is not set.
@@ -234,6 +238,22 @@ EXPECTED_SOC_A = (
 	"  );\n"
 	"endmodule\n"
 )
+
+
+@pytest.fixture(autouse=True)
+def parsed_output(monkeypatch):
+	"""Every file rtlgen writes in a test must parse as SystemVerilog (D50)."""
+	write = rtlgen._write
+
+	def write_and_parse(path, text):
+		write(path, text)
+		tree = SyntaxTree.fromText(text, path.name)
+		errors = [d for d in tree.diagnostics if d.isError()]
+		if errors:
+			report = pyslang.DiagnosticEngine.reportAll(tree.sourceManager, errors)
+			pytest.fail(f"rtlgen wrote {path.name}, which does not parse:\n{report}", pytrace=False)
+
+	monkeypatch.setattr(rtlgen, "_write", write_and_parse)
 
 
 @dataclass
