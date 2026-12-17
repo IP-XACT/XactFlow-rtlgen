@@ -311,7 +311,7 @@ def _sub_design(linked, instance):
 			"are not supported yet"
 		)
 	vlnv = next(iter(designs.values()))
-	design = linked.library.get_design(vlnv)  # not in the library: XactFlow refuses it (SCR 1.5)
+	design = linked.library.get_design(vlnv)  # not in the library: XactFlow refuses it (SCR 1.2)
 	sub = xactflow.link(design, linked.library, component=component)
 	errors = [d for d in sub.diagnostics if d.severity is xactflow.Severity.ERROR]
 	if errors:
