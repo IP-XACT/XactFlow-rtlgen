@@ -113,7 +113,7 @@ def _refused(library, message, check=_bus_nets):
 def test_export_wires_the_instance_to_the_top_ports(library, tmp_path):
 	RtlExporter().export(_export_uart(library), tmp_path)
 	text = (tmp_path / "soc_a.sv").read_text()
-	assert "  input logic [31:0] apb_paddr_i,\n" in text and "  output logic apb_pslverr_o" in text
+	assert "  input  logic [31:0] apb_paddr_i,\n" in text and "  output logic apb_pslverr_o" in text
 	assert "    .paddr_i(apb_paddr_i),\n" in text and "    .prdata_o(apb_prdata_o),\n" in text
 	assert "bus_to_uart" not in text  # no bus net, no group comment
 	assert "    .m0_paddr_o(),\n" in text and "    .m0_pready_i(1'b0),\n" in text
@@ -184,7 +184,7 @@ def test_top_output_only_the_top_maps_takes_its_default(library):
 	_unmap(library.get_component(UART).bus_interfaces[0], "PSLVERR")
 	_default(library, "PSLVERR", "0")
 	linked = _link(library)
-	assert _assign_lines(linked) == "  assign apb_pslverr_o = 1'b0;\n\n"
+	assert _assign_lines(linked) == "  assign apb_pslverr_o = 1'b0;\n"
 	assert "    .pslverr_o(),\n" in _instance_lines(linked)  # mapped by neither side
 
 
@@ -216,7 +216,7 @@ def test_top_default_fits_the_width_for_the_top_interfaces_mode(library, mode, w
 	if written is None:
 		_refused(library, "too big for logical port 'PSLVERR' (1 bit)", _assign_lines)
 	else:
-		assert _assign_lines(_link(library)) == f"  assign apb_pslverr_o = {written};\n\n"
+		assert _assign_lines(_link(library)) == f"  assign apb_pslverr_o = {written};\n"
 
 
 def test_top_output_only_the_top_maps_with_no_default_is_refused(library):

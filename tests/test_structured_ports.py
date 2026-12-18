@@ -82,9 +82,9 @@ def _add_connection(linked, name, *ends):
 	[
 		("gpio_t", "gpio_t"),
 		("pad_pkg::gpio_t", "pad_pkg::gpio_t"),
-		("pad_pkg::slvs_driver_t[4:0]", "pad_pkg::slvs_driver_t[4:0]"),
-		("pad_pkg::gpio_t[7:0][0:1]", "pad_pkg::gpio_t[7:0][0:1]"),
-		("  pad_pkg::gpio_t [ 7 : 0 ]  ", "pad_pkg::gpio_t [ 7 : 0 ]"),
+		("pad_pkg::slvs_driver_t[4:0]", "pad_pkg::slvs_driver_t [4:0]"),  # a space before them (D51)
+		("pad_pkg::gpio_t[7:0][0:1]", "pad_pkg::gpio_t [7:0][0:1]"),
+		("  pad_pkg::gpio_t [ 7 : 0 ]  ", "pad_pkg::gpio_t [7:0]"),
 		("_p$1::t$_2", "_p$1::t$_2"),
 	],
 )
@@ -96,7 +96,7 @@ def test_structured_top_port_is_declared_with_its_type(linked, type_name, writte
 def test_structured_top_input_is_declared_with_its_type(linked):
 	_struct(_port(linked, "uart", "rx_i"))
 	_struct(_top_port(linked, "uart_rx_i"))
-	assert "  input pad_pkg::gpio_t uart_rx_i" in _top_port_lines(linked)
+	assert "  input  pad_pkg::gpio_t uart_rx_i" in _top_port_lines(linked)
 
 
 def _unpacked_with_dimensions(structured):
@@ -261,6 +261,7 @@ def test_ports_with_the_same_bits_join(linked, inner, outer):
 )
 def test_ports_that_may_differ_are_refused(linked, inner, outer):
 	_struct_tx(linked, inner, outer)
+	inner, outer = (name.replace("[", " [", 1) for name in (inner, outer))  # as written (D51)
 	message = (
 		f"ad hoc connection '{TX}' joins port 'tx_o' of instance 'uart' ({inner}) with top port "
 		f"'uart_tx_o' ({outer}): structured ports join only with the same type"
@@ -430,7 +431,7 @@ def test_structured_top_input_nothing_reads_is_accepted(linked):
 	_struct(port, direction=IN)
 	linked.component.model.ports.append(port)
 	_ad_hoc_nets(linked)
-	assert "  input pad_pkg::gpio_t pads_i" in _top_port_lines(linked)
+	assert "  input  pad_pkg::gpio_t pads_i" in _top_port_lines(linked)
 
 
 def test_bus_port_map_to_a_structured_port_is_refused(linked):
@@ -468,7 +469,7 @@ def test_vectors_are_worked_out_with_the_instances_parameters(linked, left, righ
 	if joins:
 		assert "    .tx_o(uart_tx_o)" in _instance_lines(linked)
 	else:
-		message = "(pad_pkg::gpio_t [3:0]) with top port 'uart_tx_o' (pad_pkg::gpio_t[7:0])"
+		message = "(pad_pkg::gpio_t [3:0]) with top port 'uart_tx_o' (pad_pkg::gpio_t [7:0])"
 		with pytest.raises(ValueError, match=re.escape(message)):
 			_ad_hoc_nets(linked)
 
@@ -514,7 +515,7 @@ def test_fan_out_through_connections_that_share_the_output(linked):  # as archid
 def test_net_is_declared_with_its_drivers_type(linked):
 	_pads(linked, type_name="pad_pkg::gpio_t[0:0]")  # the input says gpio_t: the same bits
 	_add_connection(linked, "c", ("cpu", "pads_i"), ("uart", "pads_o"))  # the input first
-	assert "  pad_pkg::gpio_t[0:0] c;\n" in _module_text(linked, "soc_a")
+	assert "  pad_pkg::gpio_t [0:0] c;\n" in _module_text(linked, "soc_a")
 
 
 def test_net_with_vectors_is_declared_with_them(linked):  # with step s1

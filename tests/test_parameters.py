@@ -86,7 +86,7 @@ def test_value_that_cannot_be_worked_out_is_refused(linked, text):
 		("BAUDRATE * 223697", "32'h80001d80"),  # 32 bits: a decimal would be negative (D47)
 		("BAUDRATE * 447392", "32'hfffff000"),
 		("BAUDRATE * 447393", "33'h100001580"),  # 33 bits
-		("{BAUDRATE, 32'd0}", "46'h258000000000"),  # a concatenation, as a decoder's table is
+		("{2{BAUDRATE}}", "46'h258000002580"),  # a replication is no list of parts (D52)
 	],
 )
 def test_wide_value_is_sized_hex(linked, value, written):
@@ -94,6 +94,56 @@ def test_wide_value_is_sized_hex(linked, value, written):
 	overrides["BAUDRATE"].value = "32'd9600"  # sized, as a concatenation needs
 	_baudrate(linked).value = _expression(value)
 	assert f"    .BAUDRATE({written})\n" in _instance_lines(linked)
+
+
+# A wide concatenation, such as a decoder's table, is written part by part (D52).
+
+def _table(linked, value, type=None):
+	"""The UART's module parameter set to a component parameter TABLE of value, as Triglav's
+	interconnects give their tables; BAUDRATE is 32'd9600, sized, as a concatenation needs."""
+	instance = linked.instances["uart"]
+	instance.source.component_ref.config_element_values["BAUDRATE"].value = "32'd9600"
+	instance.component.parameters.append(
+		ipxact.Parameter(name="TABLE", parameter_id="TABLE", value=_expression(value), type=type)
+	)
+	_baudrate(linked).value = _expression("TABLE")
+
+
+@pytest.mark.parametrize(
+	"value, written",
+	[
+		("{BAUDRATE, 32'd0}", "{32'h00002580, 32'h00000000}"),
+		("{8'd1, BAUDRATE}", "{8'h01, 32'h00002580}"),  # each part at its own width
+		("{BAUDRATE, BAUDRATE + 32'd1, 32'd0}", "{32'h00002580, 32'h00002581, 32'h00000000}"),
+		("{ {BAUDRATE, 8'd1}, 32'd2 }", "{40'h0000258001, 32'h00000002}"),  # top-level parts only
+	],
+)
+def test_wide_concatenation_is_written_part_by_part(linked, value, written):
+	_table(linked, value)
+	assert f"    .BAUDRATE({written})" in _instance_lines(linked)
+
+
+def test_concatenation_in_the_module_parameter_itself_is_split(linked):
+	_table(linked, "32'd0")
+	_baudrate(linked).value = _expression("{BAUDRATE, 32'd0}")
+	assert "    .BAUDRATE({32'h00002580, 32'h00000000})" in _instance_lines(linked)
+
+
+def test_long_table_is_one_part_per_line(linked):  # D51
+	_table(linked, "{" + ", ".join(["BAUDRATE"] * 8) + "}")
+	parts = ",\n".join(["      32'h00002580"] * 8)
+	assert f"    .BAUDRATE({{\n{parts}\n    }})" in _instance_lines(linked)
+
+
+def test_narrow_concatenation_stays_plain_decimal(linked):  # D7: under 2**31
+	_table(linked, "{8'd0, BAUDRATE}")
+	assert "    .BAUDRATE(9600)" in _instance_lines(linked)
+
+
+def test_parts_that_do_not_give_back_the_value_are_one_literal(linked):
+	# longint cuts the 96-bit concatenation to its low 64 bits, which the parts would not show.
+	_table(linked, "{32'hff000001, 32'd2, 32'd3}", type="longint")
+	assert "    .BAUDRATE(34'h200000003)" in _instance_lines(linked)
 
 
 @pytest.mark.parametrize(

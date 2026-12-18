@@ -7,15 +7,16 @@ from .helpers import _MARKER, _check_name, _resolver, _whole_number
 
 def _package_text(linked, package, windows):
 	"""The address-map package, named package, of a linked design with decoders: for each decoder
-	in design order, a comment naming it, then for each of its windows (_windows)
-	'<INSTANCE>_<INTERFACE>_BASE', '_SIZE' and '_END', END being BASE + SIZE, the first address
-	after the window, each a 'localparam longint unsigned' in 64-bit hex. Refused, naming the
-	window: a name that is not a simple identifier (D5), two windows that give one name, and an END
-	that does not fit 64 bits."""
+	in design order, a comment '  // <instance>: <component VLNV>' (D51), then for each of its
+	windows (_windows) '<INSTANCE>_<INTERFACE>_BASE', '_SIZE' and '_END', END being BASE + SIZE,
+	the first address after the window, each a 'localparam longint unsigned' in 64-bit hex, with
+	every '=' of the package in one column (D51).
+	Refused, naming the window: a name that is not a simple identifier (D5), two windows that give
+	one name, and an END that does not fit 64 bits."""
 	blocks = []
 	owners = {}
 	for instance, decoder in windows.items():
-		lines = [f"  // {instance} ({linked.instances[instance].component.vlnv})\n"]
+		lines = [(f"  // {instance}: {linked.instances[instance].component.vlnv}", None)]
 		for interface, base, size in decoder:
 			where = f"window '{interface}' of instance '{instance}'"
 			end = base + size
@@ -32,8 +33,17 @@ def _package_text(linked, package, windows):
 				)
 			owners[prefix] = where
 			for suffix, value in (("BASE", base), ("SIZE", size), ("END", end)):
-				lines.append(f"  localparam longint unsigned {prefix}_{suffix} = 64'h{value:x};\n")
-		blocks.append("".join(lines))
+				lines.append((f"  localparam longint unsigned {prefix}_{suffix}", f"64'h{value:x}"))
+		blocks.append(lines)
+	# Every '=' of the package in one column (D51).
+	column = max(len(left) for lines in blocks for left, value in lines if value is not None)
+	blocks = [
+		"".join(
+			f"{left}\n" if value is None else f"{left.ljust(column)} = {value};\n"
+			for left, value in lines
+		)
+		for lines in blocks
+	]
 	return (
 		f"{_MARKER} from {linked.vlnv}. Do not edit.\npackage {package};\n"
 		+ "\n".join(blocks) + "endpackage\n"

@@ -103,7 +103,7 @@ def test_port_listed_twice_in_a_tie_is_written_once(linked):
 
 def test_tie_on_a_top_output_is_an_assign(linked):
 	_tie(linked, TX, "1", "top")
-	assert _assign_lines(linked) == "  assign uart_tx_o = 1'b1;\n\n"
+	assert _assign_lines(linked) == "  assign uart_tx_o = 1'b1;\n"
 	assert "    .tx_o(),\n" in _instance_lines(linked)  # uart.tx_o is now open
 
 
@@ -114,7 +114,7 @@ def test_export_writes_the_assign_after_the_wires(library, tmp_path):
 	connection.internal_port_references = []
 	RtlExporter().export(library, tmp_path)
 	expected = EXPECTED_SOC_A.replace(
-		"  cpu cpu (\n", "  assign uart_tx_o = 1'b1;\n\n  cpu cpu (\n"
+		"  // Instances\n", "  // Assignments\n  assign uart_tx_o = 1'b1;\n\n  // Instances\n"
 	).replace("    .tx_o(uart_tx_o),\n", "    .tx_o(),\n")
 	assert (tmp_path / "soc_a.sv").read_text() == expected
 

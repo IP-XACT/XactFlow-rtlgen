@@ -109,7 +109,8 @@ instead, which takes them from clones next to this one: `pip install -r requirem
 
 The tests read the XactFlow author's example design, `soc_a`, and skip without it, or fail in CI
 (where `CI` is set). Most change one detail of it and check the RTL rtlgen writes, or the message
-it refuses with. Every file rtlgen writes in a test must also parse as SystemVerilog (pyslang).
+it refuses with. Every file rtlgen writes in a test must also parse as SystemVerilog (pyslang)
+and keep the layout of D51.
 The example has no license file, so nothing from it, or generated from it, is committed: it goes
 into `build/`, which git ignores.
 

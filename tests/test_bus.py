@@ -59,7 +59,8 @@ def test_design_without_interconnections_has_no_bus_wires(library, linked, tmp_p
 	linked.design.interconnections = []
 	RtlExporter().export(library, tmp_path)
 	text = (tmp_path / "soc_a.sv").read_text()
-	assert "//" not in text.split("\n", 1)[1]  # line 1 is rtlgen's own comment
+	assert "// Bus nets" not in text
+	assert " <-> " not in text
 	assert "_PADDR" not in text
 
 

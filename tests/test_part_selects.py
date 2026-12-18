@@ -273,7 +273,7 @@ def test_export_declares_the_unused_wire_with_the_nets(library, linked, tmp_path
 	expected = (
 		EXPECTED_SOC_A
 		.replace(f"  wire {IRQ};\n", f"  wire [3:0] {IRQ};\n")
-		.replace(f"  wire {DEBUG};\n", f"  wire {DEBUG};\n  wire [3:0] uart_irq_o_3_0;\n")
+		.replace(f"  wire {DEBUG};\n", f"  wire {DEBUG};\n\n  // Open port bits\n  wire [3:0] uart_irq_o_3_0;\n")
 		.replace(f"    .irq_o({IRQ})\n", f"    .irq_o({{{IRQ}, uart_irq_o_3_0}})\n")
 	)
 	assert (tmp_path / "soc_a.sv").read_text() == expected

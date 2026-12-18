@@ -36,7 +36,7 @@ def test_phantom_top_port_named_like_an_instance_is_accepted(linked):
 @pytest.mark.parametrize("left, right", [("16", "1"), ("0", "15")])
 def test_top_port_range_keeps_its_bounds(linked, left, right):
 	_top_port(linked, "gpio_i").wire.vectors = [_vector(left, right)]
-	assert f"  input logic [{left}:{right}] gpio_i" in _top_port_lines(linked)
+	assert f"  input  logic [{left}:{right}] gpio_i" in _top_port_lines(linked)
 
 
 def test_non_wire_top_port_is_refused(linked):
@@ -82,7 +82,7 @@ def test_module_without_ports_has_no_parentheses(library, linked, tmp_path):
 		a for a in linked.design.ad_hoc_connections if not a.external_port_references
 	]
 	RtlExporter().export(library, tmp_path)
-	assert "\nmodule soc_a;\n" in (tmp_path / "soc_a.sv").read_text()
+	assert "\nmodule soc_a;\n\n  // " in (tmp_path / "soc_a.sv").read_text()  # D51
 
 
 def test_top_port_of_the_opposite_bit_order_is_refused(linked):
@@ -109,7 +109,7 @@ def _type_defs(port, *type_names):
 
 def test_top_port_without_wire_type_def_is_logic(linked):  # the example gives none
 	lines = _top_port_lines(linked)
-	assert lines[0] == "  input logic clk_i"
+	assert lines[0] == "  input  logic clk_i"
 	assert all(" logic " in line for line in lines)
 
 
@@ -145,4 +145,4 @@ def test_inout_top_port_is_a_wire(linked, type_names):  # an inout must be a net
 	port = _top_port(linked, "gpio_o")
 	port.wire.direction = ipxact.Direction.INOUT
 	_type_defs(port, *type_names)
-	assert "  inout wire [15:0] gpio_o" in _top_port_lines(linked)
+	assert "  inout  wire [15:0] gpio_o" in _top_port_lines(linked)

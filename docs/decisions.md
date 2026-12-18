@@ -34,6 +34,17 @@ says, also for a view with no component instantiation.
 **D44. The command is `xactflow rtlgen`,** named after the package like XactFlow's other
 plugins. It was `rtl` up to 0.2.0.
 
+## Layout
+
+**D51. The module is laid out in commented sections:** ad hoc nets, open port bits, bus nets,
+assignments and instances, each after a one-line comment and a blank line, with a blank line
+between instances. A bus net group's comment names the two bus interfaces it joins, and an
+instance's its component, as in the address map packages, whose `=` signs are in one column. In
+the port list, the direction is padded to the width of `output` so every type starts in the same
+column, and a struct type's dimensions follow it after a space. A concatenation that would make
+a line longer than 100 characters is written one part per line. The tests check this layout in
+every file rtlgen writes.
+
 ## Parameters
 
 **D6. Every module parameter is written,** overridden or not, in the instantiation's order: the
@@ -53,6 +64,12 @@ it would turn negative and sign-extend into a wider parameter. A negative value 
 
 **D48. A package name is refused.** A value that comes to `pkg::NAME` cannot be worked out, and
 is not an IP-XACT expression (SCR 5.1). It replaces D31, which wrote such a value as it stands.
+
+**D52. A wide concatenation is written part by part:** when such a value is, or names through
+parameters, a concatenation such as a decoder's table, each part is worked out at its own width
+and written in hex with every digit, `{32'h00000000, 32'h0000002c, …}`, one per line when the
+line would pass 100 characters. If the parts do not give back the whole value, it is one literal
+as in D37.
 
 **D8. Generated modules have no parameters.** Parameters on the design, module parameters on
 the containing component's instantiation, and values passed to a hierarchical instance are

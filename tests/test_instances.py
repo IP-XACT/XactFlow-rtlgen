@@ -9,6 +9,7 @@ import pytest
 from conftest import EXPECTED_SOC_A
 
 from rtlgen import RtlExporter, _instance_instantiation, _instance_lines
+from rtlgen.helpers import LINE_LIMIT, _connection_line
 
 # Instance name -> module name, in the example's design order.
 EXAMPLE_MODULES = {
@@ -47,7 +48,7 @@ def test_the_example(linked):
 
 
 def test_the_example_lines(linked):  # design order, 2-space indent, as in EXPECTED_SOC_A
-	body = EXPECTED_SOC_A.rsplit("\n\n", 1)[1]
+	body = EXPECTED_SOC_A.split("  // Instances\n", 1)[1]
 	assert _instance_lines(linked) == body[: -len("endmodule\n")]
 
 
@@ -183,3 +184,36 @@ def test_refused_instance_writes_nothing(library, linked, tmp_path):
 	with pytest.raises(ValueError, match="language 'vhdl'"):
 		RtlExporter().export(library, tmp_path)
 	assert list(tmp_path.iterdir()) == []
+
+
+# Long concatenations (D51).
+
+LONG = [f"apb_rt_peripheral{n}_PSEL_A" for n in range(5)]  # 5 x 26 characters
+
+
+def test_short_concatenation_stays_on_one_line():
+	assert _connection_line("m_psel_o", "{a_PSEL, b_PSEL}") == "    .m_psel_o({a_PSEL, b_PSEL})"
+
+
+def test_long_concatenation_is_one_part_per_line():
+	line = _connection_line("m_psel_oA", "{" + ", ".join(LONG) + "}")
+	assert line == "    .m_psel_oA({\n" + ",\n".join(f"      {net}" for net in LONG) + "\n    })"
+	assert max(len(part) for part in line.split("\n")) <= LINE_LIMIT
+
+
+def test_concatenation_is_wrapped_when_its_comma_would_pass_the_limit():
+	expression = "{" + "a" * (LINE_LIMIT - 1 - len("    .p({, b})")) + ", b}"
+	assert len(f"    .p({expression})") == LINE_LIMIT - 1
+	assert "\n" not in _connection_line("p", expression)
+	assert "\n" in _connection_line("p", expression.replace("{a", "{aa"))
+
+
+@pytest.mark.parametrize(
+	"expression",
+	[
+		"390'h" + "f" * 100,  # one literal: nothing to wrap
+		"{" + ", ".join(LONG[:2]) + ", {" + ", ".join(LONG[2:]) + "}}",  # nested: left as it is
+	],
+)
+def test_what_cannot_be_split_stays_on_one_line(expression):
+	assert _connection_line("MEM_MAP", expression) == f"    .MEM_MAP({expression})"

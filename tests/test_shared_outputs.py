@@ -97,7 +97,6 @@ def test_output_on_three_bus_nets_drives_each_from_the_first(linked):
 	assert _assign_lines(linked) == (
 		"  assign bus_to_gpio_PADDR = bus_to_uart_PADDR;\n"
 		"  assign bus_to_debug_PADDR = bus_to_uart_PADDR;\n"
-		"\n"
 	)
 
 
@@ -231,7 +230,6 @@ def test_output_on_two_bus_nets_and_an_ad_hoc_net(linked):
 	assert _assign_lines(linked) == (
 		"  assign gpio_o = bus_to_uart_PADDR[15:0];\n"
 		"  assign bus_to_gpio_PADDR = bus_to_uart_PADDR;\n"
-		"\n"
 	)
 
 

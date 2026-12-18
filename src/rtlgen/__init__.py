@@ -120,26 +120,47 @@ def _modules(linked):
 
 
 def _module_text(linked, module_name):
-	"""The text of the module generated for a linked design, named module_name (D1)."""
+	"""The text of the module generated for a linked design, named module_name (D1): the header
+	with its ports, then the ad hoc nets, the wires of open port bits, the bus nets, the assigns
+	and the instances, each section after a one-line comment and a blank line (D51). A bus net
+	group's comment names the two bus interfaces it joins."""
 	port_lines = _top_port_lines(linked)
-	instances = _instance_lines(linked)
 	nets, _ = _ad_hoc_nets(linked)
 	_, unused = _port_connections(linked)
 	groups, _ = _bus_nets(linked)
-	net_lines = "".join(_wire_line(net, width) for net, width in nets + unused)
-	for name, bus in groups:
-		net_lines += f"\n  // {name}\n" + "".join(_wire_line(net, width) for net, width in bus)
-	if net_lines:
-		net_lines += "\n"
+	ends = {
+		interconnection.name: " <-> ".join(
+			f"{end.instance.instance_name}.{end.bus_interface.name}"
+			for end in interconnection.endpoints
+		)
+		for interconnection in linked.interconnections
+		if not interconnection.hier_interfaces  # no bus nets (_bus_wiring)
+	}
+	sections = []
+	if nets:
+		sections.append("  // Ad hoc nets\n" + _wire_lines(nets))
+	if unused:
+		sections.append("  // Open port bits\n" + _wire_lines(unused))
+	if groups:
+		sections.append("  // Bus nets\n" + "\n".join(
+			f"  // {name}: {ends[name]}\n" + _wire_lines(bus) for name, bus in groups
+		))
 	assign_lines = _assign_lines(linked)
+	if assign_lines:
+		sections.append("  // Assignments\n" + assign_lines)
+	instances = _instance_lines(linked)
+	if instances:
+		sections.append("  // Instances\n" + instances)
 	if port_lines:
 		header = f"module {module_name} (\n" + ",\n".join(port_lines) + "\n);\n"
 	else:
 		header = f"module {module_name};\n"
-	return (
-		f"{_MARKER} from {linked.vlnv}. Do not edit.\n"
-		f"{header}{net_lines}{assign_lines}{instances}endmodule\n"
-	)
+	body = "".join(f"\n{section}" for section in sections)
+	return f"{_MARKER} from {linked.vlnv}. Do not edit.\n{header}{body}endmodule\n"
+
+
+def _wire_lines(nets):
+	return "".join(_wire_line(net, width) for net, width in nets)
 
 
 def _wire_line(net, width):

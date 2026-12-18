@@ -85,12 +85,11 @@ def _unused_wire(instance, port, bits, unused, taken):
 
 def _assign_lines(linked):
 	"""'  assign <top output> = <constant>;' for each top output tied to a value, in design order,
-	then a blank line; nothing when there is none. Then the same for each top output that takes its
-	logical port's default through a hierInterface (_hier_wiring), and '  assign <net> = <bus
-	net>;' for each net that an output shares with a bus net it is connected to (_bus_wiring)."""
+	then the same for each top output that takes its logical port's default through a hierInterface
+	(_hier_wiring), and '  assign <net> = <bus net>;' for each net that an output shares with a bus
+	net it is connected to (_bus_wiring); nothing when there is none."""
 	_, assigns = _ties(linked)
 	_, defaults = _hier_wiring(linked)
 	_, _, shared = _bus_wiring(linked)
 	assigns = {**assigns, **defaults, **shared}
-	lines = "".join(f"  assign {port} = {constant};\n" for port, constant in assigns.items())
-	return lines + "\n" if lines else ""
+	return "".join(f"  assign {port} = {constant};\n" for port, constant in assigns.items())

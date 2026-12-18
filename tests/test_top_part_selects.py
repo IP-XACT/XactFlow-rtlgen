@@ -122,7 +122,7 @@ def test_export_writes_the_slices(library, tmp_path):
 			"  output logic jtag_tdo_o\n",
 			"  output logic jtag_tdo_o,\n  output logic [1:0] hash_o\n",
 		)
-		.replace(f"  wire {IRQ};\n  wire {DEBUG};\n", "")  # their nets are slices of hash_o
+		.replace(f"  // Ad hoc nets\n  wire {IRQ};\n  wire {DEBUG};\n\n", "")  # slices of hash_o
 		.replace(f"({IRQ})", "(hash_o[1])")
 		.replace(f"({DEBUG})", "(hash_o[0])")
 	)
@@ -292,7 +292,7 @@ def test_instance_output_on_a_top_input_slice_is_refused(library):
 # Ties on a top-port slice.
 
 @pytest.mark.parametrize(
-	"value, assigns", [("8'h5a", "  assign gpio_o[15:8] = 8'h5a;\n\n"), ("open", "")]
+	"value, assigns", [("8'h5a", "  assign gpio_o[15:8] = 8'h5a;\n"), ("open", "")]
 )
 def test_tie_on_a_top_output_slice(library, value, assigns):
 	_gpio_low(library)

@@ -4,20 +4,21 @@ the instance lines, with their open ports (D1, D4, D14, D21, D28, D29)."""
 import ipxact
 import xactflow
 
-from .helpers import _check_name, _port_range, _resolver, _structured_type
+from .helpers import _check_name, _connection_line, _port_range, _resolver, _structured_type
 from .parameters import _module_parameter_lines
 from .wiring import _port_connections
 
 
 def _instance_lines(linked):
-	"""Each instance, in design order: '  <module> <instance> ();', with its module parameters one
+	"""Each instance, in design order, after a comment '  // <instance>: <component VLNV>' and with
+	a blank line between two (D51): '  <module> <instance> ();', with its module parameters one
 	per line in '#( ... )' and its ports one per line in '( ... )', in the component's port order,
 	when it has any: a connected or tied port with what _port_connections gives (a net, a constant,
 	a concatenation for a port connected in parts), an open one as '.<port>()' (_open_port). A
 	hierarchical instance is written with the module of its sub-design (_sub_design), which has no
 	parameters."""
 	connections, _ = _port_connections(linked)
-	lines = ""
+	blocks = []
 	for instance in linked.instances.values():
 		_check_name(
 			instance.instance_name,
@@ -35,10 +36,10 @@ def _instance_lines(linked):
 		port_lines = []
 		for port in instance.component.model.ports:
 			if port.name in connected:
-				port_lines.append(f"    .{port.name}({connected[port.name]})")
+				port_lines.append(_connection_line(port.name, connected[port.name]))
 			elif _open_port(instance, port):
 				port_lines.append(f"    .{port.name}()")
-		lines += f"  {module_name}"
+		lines = f"  // {instance.instance_name}: {instance.component.vlnv}\n  {module_name}"
 		if parameters:
 			lines += " #(\n" + ",\n".join(parameters) + "\n  )"
 		lines += f" {instance.instance_name}"
@@ -46,7 +47,8 @@ def _instance_lines(linked):
 			lines += " (\n" + ",\n".join(port_lines) + "\n  );\n"
 		else:
 			lines += " ();\n"
-	return lines
+		blocks.append(lines)
+	return "\n".join(blocks)
 
 
 def _open_port(instance, port):
@@ -146,22 +148,23 @@ def _wire_type(port):
 
 def _top_port_lines(linked):
 	"""The module header's port lines, '  <direction> <type> [<left>:<right>] <name>' (no range for
-	one bit): one for each port of the containing component, connected or not, in its order, with
-	its bounds worked out with the component's parameters and kept as they are (D14), and its type
-	'logic' or 'wire' (D46, _wire_type). A structured port is '  <direction> <typeName> <name>',
-	with no 'logic' or 'wire', so that a type with 2-state members can be declared. A phantom port
-	is not in the module, so it is left out. A port rtlgen can't declare yet is refused: a
-	transactional port, a structured port _structured_type refuses, an array, one with several
-	vectors (in _port_range), or one whose name is not a legal identifier or is an instance's (D16,
-	D17)."""
+	one bit), the direction padded to the width of 'output' so that every type starts in the same
+	column (D51): one for each port of the containing component, connected or not, in its order,
+	with its bounds worked out with the component's parameters and kept as they are (D14), and its
+	type 'logic' or 'wire' (D46, _wire_type). A structured port is '  <direction> <typeName>
+	<name>', with no 'logic' or 'wire', so that a type with 2-state members can be declared. A
+	phantom port is not in the module, so it is left out. A port rtlgen can't declare yet is
+	refused: a transactional port, a structured port _structured_type refuses, an array, one with
+	several vectors (in _port_range), or one whose name is not a legal identifier or is an
+	instance's (D16, D17)."""
 	component = linked.component
 	model = component.model or ipxact.Model()
 	resolve = xactflow.parameter_resolver(component.parameters)
 	lines = []
 	dir_kws = {
-		ipxact.Direction.IN: "input",
+		ipxact.Direction.IN: "input ",
 		ipxact.Direction.OUT: "output",
-		ipxact.Direction.INOUT: "inout",
+		ipxact.Direction.INOUT: "inout ",
 	}
 	for port in model.ports:
 		where = f"top port '{port.name}' of component {component.vlnv}"
